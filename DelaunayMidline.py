@@ -12,7 +12,10 @@ import numpy as np
 from scipy.spatial import Delaunay
 from scipy.interpolate import splprep, splev
 import concave_hull
-
+from python_tsp.distances import great_circle_distance_matrix
+from python_tsp.exact import solve_tsp_dynamic_programming
+from shapely.geometry import LineString
+from itertools import permutations
 
 # Define the sets of cones as x, y positions in the coordinate plane
 right_cones = [
@@ -28,6 +31,14 @@ right_cones = [
     
 ]
 
+right_cones = [
+    #[7, 0],
+    #[7, 2],
+    [3, 6],
+    [0, 4],
+    [0, 0],
+]
+
 left_cones = [
     [-2, 3],
     [-3, 3],
@@ -38,6 +49,14 @@ left_cones = [
     [1, 2],
     [-1, 3],
     [2, 1]
+]
+
+left_cones = [
+    #[6, 0],
+    #[5, 2],
+    [3, 4],
+    [2, 3],
+    [1, 0]
 ]
 
 # Transform arrays to numpy arrays
@@ -98,42 +117,74 @@ for triangle in filtered_triangles:
    
     midpoints = np.vstack((midpoints, midpoint1, midpoint2))
 
-# Use the concave_hull library's concave_hull package to reorder the points in the way that would make the tightest possible convex polygon (i.e. normal path around the points)
 midpoints = np.unique(midpoints, axis=0)
-hull = concave_hull.concave_hull(midpoints, concavity=2.0)
-path_points = hull
-path_points = np.vstack((path_points, path_points[0]))
+
+# If closed loop (autocross, trackdrive)
+# Use the concave_hull library's concave_hull package to reorder the points in the way that would make the tightest possible convex polygon (i.e. normal path around the points)
+# midpoints = np.unique(midpoints, axis=0)
+# hull = concave_hull.concave_hull(midpoints, concavity=2.0)
+# path_points = hull
+# path_points = np.vstack((path_points, path_points[0]))
+
+# For path, not closed loop (autocross/trackdrive first lap, acceleration)
+# Use the python-tsp library to solve the traveling salesman problem to get the shortest path between all midpoints (i.e. a straight path)
+
+# midpoints = np.unique(midpoints, axis=0)
+# distance_matrix = great_circle_distance_matrix(midpoints)
+# order = solve_tsp_dynamic_programming(distance_matrix)[0]
+# path_points = midpoints[order]
+
+# When only three midpoint nodes are seen or processed
+# Reorder the nodes to create the natural path ahead
+# Very slow for any number of points getting close to 10 - Beam Search better
+# For when the car is blindly driving (no map beforehand)
+
+possible_paths = list(permutations(midpoints))
+min_distance = None
+min_path = possible_paths[0]
+for path in possible_paths:
+    total_distance = 0
+    for i in range(1, len(path)):
+        total_distance += np.linalg.norm(path[i] - path[i-1])
+    if min_distance is None or total_distance < min_distance:
+        min_distance = total_distance
+        min_path = path
+
+path_points = np.array(min_path)
+
 
 # Separate x, y into their own arrays
 x_points = path_points[:, 0]
 y_points = path_points[:, 1]
 
 # Use the scipy splprep and splev functions to smooth the path (generate 200 points along a smoothed path)
-spline, w = splprep((x_points, y_points), s=0, per=True)
+spline, w = splprep((x_points, y_points), s=0, per=False)
 t_range = np.linspace(0, 1, 200)
 x_smooth, y_smooth = splev(t_range, spline)
 
 # Do the same with the right cones (convex hull)
 right_hull = concave_hull.concave_hull(right_cones, concavity=2.0)
 right_hull = np.vstack((right_hull, right_hull[0]))
+right_hull = right_cones
 right_x_points = right_hull[:, 0]
 right_y_points = right_hull[:, 1]
 
 # Do the same with the left cones (convex hull)
 left_hull = concave_hull.concave_hull(left_cones, concavity=2.0)
 left_hull = np.vstack((left_hull, left_hull[0]))
+left_hull = left_cones
 left_x_points = left_hull[:, 0]
 left_y_points = left_hull[:, 1]
 
-# Do the same with the left cones (spline)
-right_spline, w = splprep((right_x_points, right_y_points), s=0, per=True)
-right_t_range = np.linspace(0, 1, 200)
-right_x_smooth, right_y_smooth = splev(right_t_range, right_spline)
+# Do the same with the right cones (spline)
+# right_spline, w = splprep((right_x_points, right_y_points), s=0, per=True)
+# right_t_range = np.linspace(0, 1, 200)
+# right_x_smooth, right_y_smooth = splev(right_t_range, right_spline)
 
 # Do the same with the left cones (spline)
-left_spline, w = splprep((left_x_points, left_y_points), s=0, per=True)
-left_t_range = np.linspace(0, 1, 200)
-left_x_smooth, left_y_smooth = splev(left_t_range, left_spline)
+# left_spline, w = splprep((left_x_points, left_y_points), s=0, per=True)
+# left_t_range = np.linspace(0, 1, 200)
+# left_x_smooth, left_y_smooth = splev(left_t_range, left_spline)
 
 # Function to get the angle between two vectors in radians
 def angle(v1, v2):
@@ -155,12 +206,14 @@ angles_normalized = (angles - np.min(angles)) / (np.max(angles) - np.min(angles)
 fig, ax = plt.subplots()
 
 # Plot the right cones and the smoothed right path (smoothing is not very accurate, would be accurate with the amount of cones on the real track)
-ax.scatter(right_cones[:, 0], right_cones[:, 1], color='orange')
-ax.plot(right_x_smooth, right_y_smooth, color='orange')
+ax.scatter(right_cones[:, 0], right_cones[:, 1], color='blue')
+ax.plot(right_x_points, right_y_points, color='blue')
+#ax.plot(right_x_smooth, right_y_smooth, color='blue')
 
 # Plot the left cones and the smoothed left path
-ax.scatter(left_cones[:, 0], left_cones[:, 1], color='blue')
-ax.plot(left_x_smooth, left_y_smooth, color='blue')
+ax.scatter(left_cones[:, 0], left_cones[:, 1], color='orange')
+ax.plot(left_x_points, left_y_points, color='orange')
+#ax.plot(left_x_smooth, left_y_smooth, color='orange')
 
 # Plot the angles along the midline path as a colormap
 #ax.scatter(x_smooth, y_smooth, c=angles_normalized, cmap='plasma')
@@ -168,9 +221,9 @@ ax.plot(left_x_smooth, left_y_smooth, color='blue')
 # Plot the midline path points
 ax.scatter(path_points[:, 0], path_points[:, 1], color='red')
 # Plot the midline path (straight lines)
-#ax.plot(path_points[:, 0], path_points[:, 1])
+ax.plot(path_points[:, 0], path_points[:, 1], color='red')
 # Plot the smoothed midline path
-ax.plot(x_smooth, y_smooth, color='red')
+# ax.plot(x_smooth, y_smooth, color='red')
 
 # Plot the delaunay triangulations using the filtered triangles (only path triangles)
 #ax.triplot(all_cones[:, 0], all_cones[:, 1], filtered_triangles, color='red')
