@@ -1,10 +1,8 @@
 import gtsam
 from gtsam.symbol_shorthand import X, L
 import yaml
-import matplotlib.pyplot as plt
 import io
-import graphviz
-import matplotlib.image as mpimg
+import math
 
 from pose2d import Pose2D
 
@@ -39,3 +37,28 @@ class GraphSLAM:
         ))
 
         self.pose_index += 1
+
+    def add_observation(self, bearing: float, distance: float) -> None:
+        observation_noise = gtsam.noiseModel.Diagonal.Sigmas([
+            self.config['cone_observation']['gaussian_noise_bearing_sigma'],
+            self.config['cone_observation']['gaussian_noise_range_sigma']
+        ])
+
+        pose = self.initial.atPose2(X(self.pose_index))
+
+        self.initial.insert(
+            L(self.landmark_index),
+            pose.transformFrom(gtsam.Point2(
+                distance * math.cos(bearing),
+                distance * math.sin(bearing)
+            ))
+        )
+
+        self.graph.add(gtsam.BearingRangeFactor2D(
+            X(self.pose_index),
+            L(self.landmark_index),
+            gtsam.Rot2(bearing),
+            distance, observation_noise
+        ))
+
+        self.landmark_index += 1
