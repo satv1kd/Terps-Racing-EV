@@ -53,6 +53,22 @@ def main():
 
         graph = GraphSLAM()
 
+        kinematics = client.simGetGroundTruthKinematics()
+
+        initial_observations = cone_observation_model.observe(
+            Pose2D(
+                kinematics.position.x_val,
+                kinematics.position.y_val,
+                quaternion_to_yaw_rad(kinematics.orientation)
+            )
+        )
+
+        for observation in initial_observations:
+            graph.add_observation(
+                math.sqrt(observation.x ** 2 + observation.y ** 2),
+                math.atan2(observation.y, observation.x)
+            )
+
         previous_time = time.perf_counter()
         next_odometry_measurement_time = previous_time
         next_cone_observation_time = previous_time

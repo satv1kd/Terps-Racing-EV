@@ -14,6 +14,7 @@ class GraphSLAM:
 
         self.graph = gtsam.NonlinearFactorGraph()
         self.pose_index = 0
+        self.landmark_index = 0
 
         prior_noise = gtsam.noiseModel.Constrained.All(3)
         self.graph.add(gtsam.PriorFactorPose2(
@@ -21,6 +22,9 @@ class GraphSLAM:
             gtsam.Pose2(0.0, 0.0, 0.0),
             prior_noise
         ))
+
+        self.initial = gtsam.Values()
+        self.initial.insert(X(0), gtsam.Pose2(0.0, 0.0, 0.0))
 
     def add_odometry(self, pose_delta: Pose2D, dt: float) -> None:
         odem_noise = gtsam.noiseModel.Diagonal.Sigmas([
