@@ -40,9 +40,24 @@ class GraphSLAM:
             odem_noise
         ))
 
+        previous_pose = self.initial.atPose2(X(self.pose_index))
+        delta = gtsam.Pose2(pose_delta.x, pose_delta.y, pose_delta.theta)
+
+        self.initial.insert(
+            X(self.pose_index + 1),
+            previous_pose.compose(delta),
+        )
+
         self.pose_index += 1
 
-    def add_observation(self, bearing: float, distance: float) -> None:
+    def add_observations(self, observations) -> None:
+        for observation in observations:
+            self.add_observation(
+                math.sqrt(observation.x ** 2 + observation.y ** 2),
+                math.atan2(observation.y, observation.x)
+            )
+
+    def add_observation(self, distance: float, bearing: float) -> None:
         observation_noise = gtsam.noiseModel.Diagonal.Sigmas([
             self.config['cone_observation']['gaussian_noise_bearing_sigma'],
             self.config['cone_observation']['gaussian_noise_range_sigma']
@@ -66,3 +81,5 @@ class GraphSLAM:
         ))
 
         self.landmark_index += 1
+
+        print(self.landmark_index)

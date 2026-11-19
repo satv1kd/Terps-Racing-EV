@@ -63,11 +63,7 @@ def main():
             )
         )
 
-        for observation in initial_observations:
-            graph.add_observation(
-                math.sqrt(observation.x ** 2 + observation.y ** 2),
-                math.atan2(observation.y, observation.x)
-            )
+        graph.add_observations(initial_observations)
 
         previous_time = time.perf_counter()
         next_odometry_measurement_time = previous_time
@@ -102,6 +98,8 @@ def main():
                         quaternion_to_yaw_rad(kinematics.orientation)
                     )
                 )
+
+                graph.add_observations(cone_observations)
 
                 next_cone_observation_time = (
                     current_time + (1.0 / config['cone_observation']['rate_hz'])
