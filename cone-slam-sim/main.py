@@ -4,7 +4,6 @@ import time
 import numpy as np
 import yaml
 import gtsam
-from gtsam.symbol_shorthand import X, L
 
 FSDS_LIB_PATH = r'C:\Projects\Formula-Student-Driverless-Simulator\python'
 sys.path.insert(0, FSDS_LIB_PATH)
@@ -33,6 +32,15 @@ def quaternion_to_yaw_rad(quaternion):
     cos_yaw = 1 - 2 * (y * y + z * z)
 
     return np.arctan2(sin_yaw, cos_yaw)
+
+def world_velocity_to_vehicle_frame(world_vx: float, world_vy: float, theta: float) -> tuple[float, float]:
+    cos_theta = math.cos(theta)
+    sin_theta = math.sin(theta)
+
+    vehicle_vx = cos_theta * world_vx + sin_theta * world_vy
+    vehicle_vy = -sin_theta * world_vx + cos_theta * world_vy
+
+    return vehicle_vx, vehicle_vy
 
 
 def main():
@@ -77,9 +85,11 @@ def main():
                 dt = current_time - previous_time
                 previous_time = current_time
 
+                vx, vy = world_velocity_to_vehicle_frame(kinematics.linear_velocity.x_val, kinematics.linear_velocity.y_val, quaternion_to_yaw_rad(kinematics.orientation))
+
                 pose_delta = odometry_model.update_pose(
-                    kinematics.linear_velocity.x_val,
-                    kinematics.linear_velocity.y_val,
+                    vx,
+                    vy,
                     kinematics.angular_velocity.z_val,
                     dt
                 )
@@ -98,8 +108,6 @@ def main():
                         quaternion_to_yaw_rad(kinematics.orientation)
                     )
                 )
-
-                graph.add_observations(cone_observations)
 
                 next_cone_observation_time = (
                     current_time + (1.0 / config['cone_observation']['rate_hz'])

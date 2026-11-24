@@ -81,5 +81,3 @@ class GraphSLAM:
         ))
 
         self.landmark_index += 1
-
-        print(self.landmark_index)

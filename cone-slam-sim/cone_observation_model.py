@@ -38,4 +38,3 @@ class ConeObservationModel:
         local_y = -dx * np.sin(pose.theta) + dy * np.cos(pose.theta)
 
         return local_x, local_y
-    
