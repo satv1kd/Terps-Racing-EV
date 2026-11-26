@@ -72,6 +72,7 @@ def main():
         )
 
         graph.add_observations(initial_observations)
+        graph.update_isam()
 
         previous_time = time.perf_counter()
         next_odometry_measurement_time = previous_time
@@ -99,7 +100,7 @@ def main():
                 next_odometry_measurement_time = (
                     current_time + (1.0 / config['odometry']['rate_hz'])
                 )
-            
+
             if current_time >= next_cone_observation_time:
                 cone_observations = cone_observation_model.observe(
                     Pose2D(
@@ -108,6 +109,9 @@ def main():
                         quaternion_to_yaw_rad(kinematics.orientation)
                     )
                 )
+
+                graph.add_observations(cone_observations)
+                graph.update_isam()
 
                 next_cone_observation_time = (
                     current_time + (1.0 / config['cone_observation']['rate_hz'])

@@ -23,8 +23,13 @@ class GraphSLAM:
             prior_noise
         ))
 
+        params = gtsam.ISAM2Params()
+        params.setFactorization("QR")
+        self.isam = gtsam.ISAM2(params)
+        self.pending_values = gtsam.Values()
+
         self.initial = gtsam.Values()
-        self.initial.insert(X(0), gtsam.Pose2(0.0, 0.0, 0.0))
+        self.insert_new_value(X(0), gtsam.Pose2(0.0, 0.0, 0.0))
 
     def add_odometry(self, pose_delta: Pose2D, dt: float) -> None:
         odem_noise = gtsam.noiseModel.Diagonal.Sigmas([
@@ -43,7 +48,7 @@ class GraphSLAM:
         previous_pose = self.initial.atPose2(X(self.pose_index))
         delta = gtsam.Pose2(pose_delta.x, pose_delta.y, pose_delta.theta)
 
-        self.initial.insert(
+        self.insert_new_value(
             X(self.pose_index + 1),
             previous_pose.compose(delta),
         )
@@ -65,7 +70,7 @@ class GraphSLAM:
 
         pose = self.initial.atPose2(X(self.pose_index))
 
-        self.initial.insert(
+        self.insert_new_value(
             L(self.landmark_index),
             pose.transformFrom(gtsam.Point2(
                 distance * math.cos(bearing),
@@ -81,3 +86,16 @@ class GraphSLAM:
         ))
 
         self.landmark_index += 1
+
+    def insert_new_value(self, key, value) -> None:
+        self.initial.insert(key, value)
+        self.pending_values.insert(key, value)
+
+    def update_isam(self) -> None:
+        if self.graph.size() == 0:
+            return
+
+        self.isam.update(self.graph, self.pending_values)
+        self.graph = gtsam.NonlinearFactorGraph()
+        self.pending_values = gtsam.Values()
+        self.initial = self.isam.calculateEstimate()
