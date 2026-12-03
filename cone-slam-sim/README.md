@@ -1,0 +1,59 @@
+# Cone SLAM simulator
+
+This project uses odometry and cone observations from the Formula Student
+Driverless Simulator (FSDS) to estimate the car's pose and build a cone map.
+Run the commands below from the `cone-slam-sim` directory.
+
+## Install with Python 3.14
+
+On macOS or glibc-based Linux (x86-64 or ARM64), use a standard CPython 3.14
+installation. [GTSAM wheel availability](https://pypi.org/project/gtsam/4.3.0/#files)
+
+```sh
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+On Windows x64, use PowerShell with Conda available. Install GTSAM from
+conda-forge because its PyPI release has no Windows wheel. The requirements
+file installs the remaining Python dependencies.
+[GTSAM conda-forge builds](https://anaconda.org/conda-forge/gtsam/files)
+
+```powershell
+conda create --name cone-slam --override-channels --channel conda-forge python=3.14 gtsam=4.3.0 numpy=2.5.5 pip
+conda activate cone-slam
+python -m pip install -r requirements.txt
+```
+
+Run the tests with `python -m unittest discover -v`. They run without an FSDS
+checkout or a running simulator.
+
+## Run with FSDS
+
+Get the simulator and the matching Python client source from
+[FSDS v2.2.0](https://github.com/FS-Driverless/Formula-Student-Driverless-Simulator/releases/tag/v2.2.0).
+The project manifest supplies the client's RPC dependencies for Python 3.14.
+Use it in place of the FSDS checkout's legacy Python requirements file.
+
+Start the simulator locally. Set `FSDS_LIB_PATH` to the checkout's `python`
+directory, which contains `fsds/__init__.py`. If you already have the correct
+`fsds` client on Python's import path, you can leave the variable unset.
+
+macOS or Linux shell
+
+```sh
+export FSDS_LIB_PATH="/path/to/Formula-Student-Driverless-Simulator/python"
+python main.py
+```
+
+Windows PowerShell
+
+```powershell
+$env:FSDS_LIB_PATH = 'C:\Projects\Formula-Student-Driverless-Simulator\python'
+python main.py
+```
+
+The script resets the simulator car at startup. Drive the car in FSDS while the
+script runs. Press Ctrl+C to stop and write the final cone-map report. The pose,
+association, and cone-map CSVs are saved under `logs/`.

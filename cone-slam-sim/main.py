@@ -1,5 +1,6 @@
 import csv
 import math
+import os
 import sys
 import time
 from contextlib import ExitStack, suppress
@@ -10,16 +11,31 @@ import numpy as np
 import yaml
 import gtsam
 
-FSDS_LIB_PATH = r'C:\Projects\Formula-Student-Driverless-Simulator\python'
-sys.path.insert(0, FSDS_LIB_PATH)
-
-import fsds
-
 from cone_map_report import write_cone_map_report
 from cone_observation_model import ConeObservationModel
 from odometry_model import OdometryModel
 from pose2d import Pose2D
 from graph_slam import ConeAssociation, GraphSLAM
+
+
+def load_fsds():
+    if path := os.environ.get('FSDS_LIB_PATH'):
+        client_directory = Path(path).expanduser().resolve()
+        if not (client_directory / 'fsds' / '__init__.py').is_file():
+            raise SystemExit(
+                f'FSDS_LIB_PATH must point to the FSDS checkout\'s python directory '
+                f'(containing fsds/__init__.py). Got: {client_directory}'
+            )
+        sys.path.insert(0, str(client_directory))
+
+    try:
+        import fsds
+    except ModuleNotFoundError as exc:
+        if exc.name != 'fsds':
+            raise
+        raise SystemExit('FSDS client unavailable. Set FSDS_LIB_PATH to the FSDS checkout\'s python directory.') from None
+
+    return fsds
 
 
 def quaternion_to_yaw_rad(quaternion):
@@ -103,7 +119,7 @@ def main():
     if not math.isfinite(match_distance) or match_distance <= 0:
         raise ValueError('map_evaluation.max_match_distance_m must be positive and finite')
 
-    client = fsds.FSDSClient()
+    client = load_fsds().FSDSClient()
 
     log_dir = Path('logs')
     log_dir.mkdir(exist_ok=True)
