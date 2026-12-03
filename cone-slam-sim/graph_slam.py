@@ -22,9 +22,11 @@ class ConeAssociation(NamedTuple):
 
 
 class GraphSLAM:
-    def __init__(self) -> None:
-        with open('config.yaml', 'r') as file:
-            self.config = yaml.safe_load(file)
+    def __init__(self, config=None) -> None:
+        if config is None:
+            with open('config.yaml', 'r') as file:
+                config = yaml.safe_load(file)
+        self.config = config
 
         association_config = self.config.get('data_association', {})
         self.association_k = association_config.get('k', 3)

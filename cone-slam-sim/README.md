@@ -57,3 +57,31 @@ python main.py
 The script resets the simulator car at startup. Drive the car in FSDS while the
 script runs. Press Ctrl+C to stop and write the final cone-map report. The pose,
 association, and cone-map CSVs are saved under `logs/`.
+
+## Record on Windows and replay on Mac
+
+With FSDS running and `FSDS_LIB_PATH` set, start a recording from PowerShell.
+Drive a short run and press Ctrl+C to finish. Use a new filename for each run.
+
+```powershell
+python main.py --record recordings/fsds-run-001.jsonl
+```
+
+The JSON Lines file contains the odometry deltas and simulated cone detections
+in estimator order, along with simulator timestamps, ground truth, and the run
+configuration. If you want to transfer a short run through GitHub, commit and
+push the recording from Windows, then pull the same branch on your Mac.
+You can also copy the file directly.
+
+In the Python 3.14 environment on your Mac, run:
+
+```sh
+python replay.py recordings/fsds-run-001.jsonl
+```
+
+Replay uses the recorded measurements and configuration. It runs without FSDS
+and writes new CSVs under `logs/` with `replay` in their names. The accuracy CSV
+compares SLAM and odometry against ground truth. The cone map CSV lists matches,
+missed cones, and unmatched estimates. To compare estimator settings on the
+same measurements, pass `--config config.yaml`. Use `--output-dir` to direct
+the CSVs to a separate folder.
