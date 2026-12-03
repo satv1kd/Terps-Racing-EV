@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import yaml
 
@@ -10,6 +12,20 @@ class OdometryModel:
             self.config = yaml.safe_load(file)['odometry']
             
         self.pose = Pose2D(x, y, theta)
+
+    def update_from_world_twists(
+        self,
+        previous_twist: tuple[float, float, float],
+        current_twist: tuple[float, float, float],
+        previous_heading: float,
+        dt: float,
+    ) -> Pose2D:
+        world_vx, world_vy, wz = ((a + b) / 2 for a, b in zip(previous_twist, current_twist))
+        cos_heading = math.cos(previous_heading)
+        sin_heading = math.sin(previous_heading)
+        vx = cos_heading * world_vx + sin_heading * world_vy
+        vy = -sin_heading * world_vx + cos_heading * world_vy
+        return self.update_pose(vx, vy, wz, dt)
 
     def update_pose(self, vx: float, vy: float, wz: float, dt: float) -> Pose2D:
         dx = (vx + np.random.normal(0.0, scale=self.config['gaussian_noise_vx_sigma'])) * dt
