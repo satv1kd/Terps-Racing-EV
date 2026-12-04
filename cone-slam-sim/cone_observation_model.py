@@ -9,13 +9,13 @@ class ConeObservationModel:
     def __init__(self, cones: list[dict], initial_x: int, initial_y: int, config_path: str = 'config.yaml') -> None:
         with open(config_path, 'r') as file:
             self.config = yaml.safe_load(file)['cone_observation']
-    
+
         self.cones = [((cone['x'] - initial_x) / 100.0, -(cone['y'] - initial_y) / 100.0) for cone in cones]
 
     def observe(self, pose: Pose2D) -> list[ConeObservation]:
         observations = []
 
-        for global_x, global_y in self.cones:
+        for cone_id, (global_x, global_y) in enumerate(self.cones):
             local_x, local_y = self.world_to_local(global_x, global_y, pose)
             distance = np.hypot(local_x, local_y)
 
@@ -25,7 +25,13 @@ class ConeObservationModel:
                 distance += np.random.normal(0.0, scale=self.config['gaussian_noise_range_sigma'])
                 bearing += np.random.normal(0.0, scale=self.config['gaussian_noise_bearing_sigma'])
 
-                observations.append(ConeObservation(distance * np.cos(bearing), distance * np.sin(bearing)))
+                observations.append(ConeObservation(
+                    distance * np.cos(bearing),
+                    distance * np.sin(bearing),
+                    cone_id,
+                    distance,
+                    bearing
+                ))
 
         return observations
 
@@ -38,4 +44,3 @@ class ConeObservationModel:
         local_y = -dx * np.sin(pose.theta) + dy * np.cos(pose.theta)
 
         return local_x, local_y
-    
