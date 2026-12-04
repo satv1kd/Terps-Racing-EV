@@ -1,6 +1,8 @@
 import csv
 import math
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 import gtsam
 
@@ -8,6 +10,13 @@ from cone_map_report import write_cone_map_report
 from graph_slam import ConeAssociation, GraphSLAM
 from pose2d import Pose2D
 from run_recording import RunFrame
+
+
+@dataclass(frozen=True)
+class ReportPaths:
+    accuracy: Path
+    associations: Path
+    cone_map: Path
 
 
 def run_timestamp():
@@ -58,8 +67,12 @@ class SLAMRun:
         self.landmark_origins: dict[int, int] = {}
 
         log_dir.mkdir(parents=True, exist_ok=True)
-        self.map_path = log_dir / f'cone_map_{run_id}.csv'
-        accuracy_path = log_dir / f'slam_accuracy_{run_id}.csv'
+        self.report_paths = ReportPaths(
+            accuracy=log_dir / f'slam_accuracy_{run_id}.csv',
+            associations=log_dir / f'cone_associations_{run_id}.csv',
+            cone_map=log_dir / f'cone_map_{run_id}.csv',
+        )
+        accuracy_path = self.report_paths.accuracy
         accuracy_log = files.enter_context(accuracy_path.open('x', newline='', encoding='utf-8', buffering=1))
         self.accuracy_writer = csv.writer(accuracy_log)
         self.accuracy_writer.writerow([
@@ -72,7 +85,7 @@ class SLAMRun:
         ])
         print(f'SLAM accuracy log: {accuracy_path.resolve()}')
 
-        association_path = log_dir / f'cone_associations_{run_id}.csv'
+        association_path = self.report_paths.associations
         association_log = files.enter_context(association_path.open('x', newline='', encoding='utf-8'))
         self.association_writer = csv.writer(association_log)
         self.association_writer.writerow([
@@ -110,5 +123,6 @@ class SLAMRun:
     def write_map(self, truth_cones):
         if self.truth_origin is not None:
             write_cone_map_report(
-                self.map_path, self.graph, truth_cones, self.observed_truth_ids, self.truth_origin, self.match_distance,
+                self.report_paths.cone_map, self.graph, truth_cones, self.observed_truth_ids,
+                self.truth_origin, self.match_distance,
             )

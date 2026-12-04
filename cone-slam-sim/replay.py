@@ -5,10 +5,10 @@ from pathlib import Path
 import yaml
 
 from run_recording import read_frames, read_header
-from slam_run import SLAMRun, run_timestamp
+from slam_run import ReportPaths, SLAMRun, run_timestamp
 
 
-def replay(recording: Path, output_dir: Path, config_path: Path | None = None):
+def replay(recording: Path, output_dir: Path, config_path: Path | None = None) -> ReportPaths:
     with ExitStack() as files:
         source = files.enter_context(recording.open(encoding='utf-8'))
         config, truth_cones = read_header(source)
@@ -19,6 +19,7 @@ def replay(recording: Path, output_dir: Path, config_path: Path | None = None):
         for frame in read_frames(source):
             run.process(frame)
         run.write_map(truth_cones)
+    return run.report_paths
 
 
 if __name__ == '__main__':

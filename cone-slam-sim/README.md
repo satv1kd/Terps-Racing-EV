@@ -98,3 +98,27 @@ compares SLAM and odometry against ground truth. The cone map CSV lists matches,
 missed cones, and unmatched estimates. To compare estimator settings on the
 same measurements, pass `--config config.yaml`. Use `--output-dir` to direct
 the CSVs to a separate folder.
+
+## Compare a batch of recordings
+
+Replay all `.jsonl` files directly under `recordings/`, or pass individual
+recording paths to choose a subset.
+
+```sh
+python batch_replay.py recordings/
+```
+
+Open `logs/batch_<timestamp>/summary.csv` for one row per recording. The pose
+comparison reports SLAM and odometry position and heading RMSE over the same
+cone scans, excluding the starting pose. A positive reduction means SLAM had
+lower error. The summary also includes cone map RMSE, missed cones, unmatched
+landmarks, and matched and deferred revisit detections. A revisit mismatch is
+an accepted revisit whose truth cone ID differs from the one that created the
+matched landmark.
+
+Each drive's detailed CSVs are in its own folder beside the summary. The batch
+continues after a failed replay, records the error in the summary, and exits
+with a nonzero status if any recording failed. Recordings with only the
+starting scan have blank pose errors. Use `--config config.yaml` to test one
+configuration across the batch or `--output-dir PATH` to choose a report
+location. By default, each replay uses the configuration saved in its recording.
