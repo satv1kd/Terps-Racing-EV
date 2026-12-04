@@ -1,0 +1,16 @@
+# Windows x64 installs GTSAM through conda-forge. See README.md.
+gtsam==4.3.0; sys_platform != "win32"
+numpy==2.5.5
+PyYAML==6.0.4
+
+# rpc-msgpack supplies the msgpackrpc import used by the upstream FSDS client.
+rpc-msgpack==0.6
+msgpack==1.2.4
+tornado==6.6.2
+
+# Transitive dependencies of the GTSAM PyPI wheel.
+pytest==9.2.0; sys_platform != "win32"
+iniconfig==2.3.1; sys_platform != "win32"
+packaging==26.4; sys_platform != "win32"
+pluggy==1.7.0; sys_platform != "win32"
+Pygments==2.21.0; sys_platform != "win32"

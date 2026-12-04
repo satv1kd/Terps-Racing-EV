@@ -58,6 +58,10 @@ cover/
 
 # Django stuff:
 *.log
+/logs/slam_accuracy_*.csv
+/logs/cone_map_*.csv
+/logs/cone_associations_*.csv
+/logs/batch_*/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal

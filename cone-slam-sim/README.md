@@ -1,0 +1,124 @@
+# Cone SLAM simulator
+
+This project uses odometry and cone observations from the Formula Student
+Driverless Simulator (FSDS) to estimate the car's pose and build a cone map.
+Run the commands below from the `cone-slam-sim` directory.
+
+## Install with Python 3.14
+
+On macOS or glibc-based Linux (x86-64 or ARM64), use a standard CPython 3.14
+installation. [GTSAM wheel availability](https://pypi.org/project/gtsam/4.3.0/#files)
+
+```sh
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+On Windows x64, use PowerShell with Conda available. Install GTSAM from
+conda-forge because its PyPI release has no Windows wheel. The requirements
+file installs the remaining Python dependencies.
+[GTSAM conda-forge builds](https://anaconda.org/conda-forge/gtsam/files)
+
+```powershell
+conda create --name cone-slam --override-channels --channel conda-forge python=3.14 gtsam=4.3.0 numpy=2.5.5 pip
+conda activate cone-slam
+python -m pip install -r requirements.txt
+```
+
+Run the tests with `python -m unittest discover -v`. They run without an FSDS
+checkout or a running simulator.
+
+## Run with FSDS
+
+Get the simulator and the matching Python client source from
+[FSDS v2.2.0](https://github.com/FS-Driverless/Formula-Student-Driverless-Simulator/releases/tag/v2.2.0).
+The project manifest supplies the client's RPC dependencies for Python 3.14.
+Use it in place of the FSDS checkout's legacy Python requirements file.
+
+Start the simulator locally. Set `FSDS_LIB_PATH` to the checkout's `python`
+directory, which contains `fsds/__init__.py`. If you already have the correct
+`fsds` client on Python's import path, you can leave the variable unset.
+
+macOS or Linux shell
+
+```sh
+export FSDS_LIB_PATH="/path/to/Formula-Student-Driverless-Simulator/python"
+python main.py
+```
+
+Windows PowerShell
+
+```powershell
+$env:FSDS_LIB_PATH = 'C:\Projects\Formula-Student-Driverless-Simulator\python'
+python main.py
+```
+
+The script resets the simulator car at startup. Drive the car in FSDS while the
+script runs. Press Ctrl+C to stop and write the final cone-map report. The pose,
+association, and cone-map CSVs are saved under `logs/`.
+
+## Record on Windows and replay on Mac
+
+Open a track in FSDS. With `FSDS_LIB_PATH` set, run this from the `cone-slam-sim`
+directory in PowerShell.
+
+```powershell
+python main.py --record
+```
+
+Wait for `Drive in FSDS now`, then switch to the simulator and drive. When
+you finish, return to PowerShell and press Ctrl+C. The recorder prints the
+full path to the saved file. Each run gets a timestamped filename under
+`recordings/`.
+
+To reset the car, return to PowerShell and press Enter. This saves the current
+recording, resets the car, and returns you to the prompt. Run
+`python main.py --record` when you want to record another attempt.
+
+To record a single run with a specific filename, pass
+`--record recordings/fsds-run-001.jsonl`.
+
+The JSON Lines file contains the odometry deltas and simulated cone detections
+in estimator order, along with simulator timestamps, ground truth, and the run
+configuration. If you want to transfer a short run through GitHub, commit and
+push the recording from Windows, then pull the same branch on your Mac.
+You can also copy the file directly.
+
+In the Python 3.14 environment on your Mac, run the following with the path
+to the recording you copied.
+
+```sh
+python replay.py recordings/fsds-run-001.jsonl
+```
+
+Replay uses the recorded measurements and configuration. It runs without FSDS
+and writes new CSVs under `logs/` with `replay` in their names. The accuracy CSV
+compares SLAM and odometry against ground truth. The cone map CSV lists matches,
+missed cones, and unmatched estimates. To compare estimator settings on the
+same measurements, pass `--config config.yaml`. Use `--output-dir` to direct
+the CSVs to a separate folder.
+
+## Compare a batch of recordings
+
+Replay all `.jsonl` files directly under `recordings/`, or pass individual
+recording paths to choose a subset.
+
+```sh
+python batch_replay.py recordings/
+```
+
+Open `logs/batch_<timestamp>/summary.csv` for one row per recording. The pose
+comparison reports SLAM and odometry position and heading RMSE over the same
+cone scans, excluding the starting pose. A positive reduction means SLAM had
+lower error. The summary also includes cone map RMSE, missed cones, unmatched
+landmarks, and matched and deferred revisit detections. A revisit mismatch is
+an accepted revisit whose truth cone ID differs from the one that created the
+matched landmark.
+
+Each drive's detailed CSVs are in its own folder beside the summary. The batch
+continues after a failed replay, records the error in the summary, and exits
+with a nonzero status if any recording failed. Recordings with only the
+starting scan have blank pose errors. Use `--config config.yaml` to test one
+configuration across the batch or `--output-dir PATH` to choose a report
+location. By default, each replay uses the configuration saved in its recording.
