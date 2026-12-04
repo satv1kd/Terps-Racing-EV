@@ -60,12 +60,24 @@ association, and cone-map CSVs are saved under `logs/`.
 
 ## Record on Windows and replay on Mac
 
-With FSDS running and `FSDS_LIB_PATH` set, start a recording from PowerShell.
-Drive a short run and press Ctrl+C to finish. Use a new filename for each run.
+Open a track in FSDS. With `FSDS_LIB_PATH` set, run this from the `cone-slam-sim`
+directory in PowerShell.
 
 ```powershell
-python main.py --record recordings/fsds-run-001.jsonl
+python main.py --record
 ```
+
+Wait for `Drive in FSDS now`, then switch to the simulator and drive. When
+you finish, return to PowerShell and press Ctrl+C. The recorder prints the
+full path to the saved file. Each run gets a timestamped filename under
+`recordings/`.
+
+To reset the car, return to PowerShell and press Enter. This saves the current
+recording, resets the car, and returns you to the prompt. Run
+`python main.py --record` when you want to record another attempt.
+
+To record a single run with a specific filename, pass
+`--record recordings/fsds-run-001.jsonl`.
 
 The JSON Lines file contains the odometry deltas and simulated cone detections
 in estimator order, along with simulator timestamps, ground truth, and the run
@@ -73,7 +85,8 @@ configuration. If you want to transfer a short run through GitHub, commit and
 push the recording from Windows, then pull the same branch on your Mac.
 You can also copy the file directly.
 
-In the Python 3.14 environment on your Mac, run:
+In the Python 3.14 environment on your Mac, run the following with the path
+to the recording you copied.
 
 ```sh
 python replay.py recordings/fsds-run-001.jsonl

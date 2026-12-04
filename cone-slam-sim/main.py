@@ -1,7 +1,9 @@
 import argparse
 import os
+import select
 import sys
 import time
+from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from pathlib import Path
 
@@ -77,18 +79,19 @@ def fresh_car_state(client):
         time.sleep(0.001)
 
 
-def main(record_path: Path | None = None):
+def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | None = None):
     with open('config.yaml', 'r') as file:
         config = yaml.safe_load(file)
 
     client = load_fsds().FSDSClient()
+    recording_started = False
+    reset = False
 
     with suppress(KeyboardInterrupt), ExitStack() as on_exit:
         recording = None
         if record_path is not None:
             record_path.parent.mkdir(parents=True, exist_ok=True)
             recording = on_exit.enter_context(record_path.open('x', encoding='utf-8', buffering=1))
-            print(f'FSDS recording: {record_path.resolve()}')
 
         run = SLAMRun(config, on_exit, Path('logs'), run_timestamp())
 
@@ -123,6 +126,14 @@ def main(record_path: Path | None = None):
 
         previous_sim_timestamp = int(initial_state.timestamp)
         process(RunFrame(previous_sim_timestamp, 0.0, initial_truth, None, initial_scan))
+        if record_path is not None:
+            recording_started = True
+            print(f'FSDS recording: {record_path.resolve()}', flush=True)
+            print('Drive in FSDS now.', flush=True)
+            if reset_requested is not None:
+                print('Return here and press Enter to save and reset, or Ctrl+C to save and stop.', flush=True)
+            else:
+                print('Return here and press Ctrl+C to save.', flush=True)
         previous_heading = initial_truth.theta
         previous_twist = world_twist(initial_kinematics)
         odometry_period = 1.0 / config['odometry']['rate_hz']
@@ -130,7 +141,7 @@ def main(record_path: Path | None = None):
         next_odometry_measurement_time = start_time + odometry_period
         next_cone_observation_time = start_time + observation_period
 
-        while True:
+        while reset_requested is None or not reset_requested():
             state = client.getCarState()
             current_time = time.perf_counter()
             odometry_due = current_time >= next_odometry_measurement_time
@@ -163,13 +174,41 @@ def main(record_path: Path | None = None):
                 )
                 next_cone_observation_time = current_time + observation_period
             process(RunFrame(sim_timestamp, current_time - start_time, current_truth, pose_delta, scan))
+        reset = True
+
+    if recording_started:
+        print(f'Recording saved to {record_path.resolve()}')
+    if reset:
+        client.reset()
+        print('Car reset. Recording stopped.')
+
+
+def terminal_reset_requested() -> bool:
+    if os.name == 'nt':
+        import msvcrt
+
+        reset = False
+        while msvcrt.kbhit():
+            if msvcrt.getwch() == '\r':
+                reset = True
+        return reset
+
+    readable, _, _ = select.select([sys.stdin], [], [], 0)
+    return bool(readable) and b'\n' in os.read(sys.stdin.fileno(), 4096)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Run cone SLAM against the local FSDS simulator.')
-    parser.add_argument('--record', type=Path, metavar='FILE', help='save the run as a new JSON Lines file')
+    parser.add_argument(
+        '--record', nargs='?', const=True, type=Path, metavar='FILE',
+        help='record to a timestamped file in recordings/ or to the given file',
+    )
     args = parser.parse_args()
     try:
-        main(record_path=args.record)
+        if args.record is True:
+            path = Path('recordings') / f'fsds-run-{run_timestamp()}.jsonl'
+            main(path, reset_requested=terminal_reset_requested if sys.stdin.isatty() else None)
+        else:
+            main(record_path=args.record)
     except FileExistsError as exc:
         parser.exit(1, f'Output file already exists: {exc.filename}\n')
