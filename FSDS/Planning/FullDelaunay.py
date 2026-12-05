@@ -70,7 +70,7 @@ def gps_to_local(gnss, origin):
 # ---------------------------------------------------------------------------
 # Build the stored loop
 # ---------------------------------------------------------------------------
-def build_loop(points):
+def build_loop(points, smoothing=LOOP_SMOOTHING):
     """Fit a closed spline through the lap-1 positions.
 
     Returns (path [N, 2], speeds [N]) resampled every LOOP_DS metres, where
@@ -81,7 +81,7 @@ def build_loop(points):
     while len(pts) > 3 and np.linalg.norm(pts[-1] - pts[0]) < SPACING:
         pts = pts[:-1]                           # drop tail overlapping the start
     pts = np.vstack((pts, pts[:1]))              # per=1 wants the loop closed
-    tck, _ = splprep(pts.T, s=len(pts) * LOOP_SMOOTHING**2, per=1)
+    tck, _ = splprep(pts.T, s=len(pts) * smoothing**2, per=1)
 
     length = np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1))
     t = np.linspace(0, 1, int(length / LOOP_DS), endpoint=False)

@@ -4,6 +4,9 @@ odometry:
   gaussian_noise_vy_sigma: 0.01           # Standard deviation of y velocity noise
   gaussian_noise_wz_sigma: 0.01           # Standard deviation of yaw rate noise
 
+  position_process_noise_m_per_sqrt_s: 0.075   # Position uncertainty in the graph's odometry factors
+  yaw_process_noise_rad_per_sqrt_s: 0.0025     # Heading uncertainty in the graph's odometry factors
+
 cone_observation:
   rate_hz: 10.0                           # Cone observation frequency
   observation_radius: 15.0                # Maximum distance at which cones can be observed
@@ -11,3 +14,12 @@ cone_observation:
 
   gaussian_noise_range_sigma: 0.05        # Standard deviation of cone distance noise
   gaussian_noise_bearing_sigma: 0.007     # Standard deviation of cone bearing angle noise
+
+data_association:
+  k: 3                                   # Maximum candidate landmarks per observation
+  max_squared_mahalanobis: 13.82          # 99.9% chi-square gate for bearing and range
+  candidate_distance_m: 3.0               # Only query landmarks within this many meters of a detection
+  position_model_error_sigma_m: 0.12      # Extra position uncertainty for association after odometry
+
+map_evaluation:
+  max_match_distance_m: 1.0               # Maximum distance for a reported cone match
