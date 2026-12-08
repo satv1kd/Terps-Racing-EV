@@ -44,10 +44,10 @@ def compare_cone_map(estimates, truth_cones, observed_indices, truth_origin: gts
     return rows
 
 
-def write_cone_map_report(path: Path, graph, observation_model, truth_origin: gtsam.Pose2, max_distance_m: float):
+def write_cone_map_report(path: Path, graph, truth_cones, observed_indices, truth_origin: gtsam.Pose2,
+                          max_distance_m: float):
     rows = compare_cone_map(
-        graph.get_landmark_estimates(), observation_model.cones, observation_model.observed_cone_indices,
-        truth_origin, max_distance_m,
+        graph.get_landmark_estimates(), truth_cones, observed_indices, truth_origin, max_distance_m,
     )
     with path.open('x', newline='', encoding='utf-8') as report:
         writer = csv.DictWriter(report, fieldnames=[
