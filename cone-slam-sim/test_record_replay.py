@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import main
+from replay import replay
 
 
 PROJECT = Path(__file__).resolve().parent
@@ -50,6 +51,29 @@ class FakeFSDS:
 
 
 class RecordReplayTest(unittest.TestCase):
+    def test_live_recording_preserves_loop_closure_correction_on_the_next_scan(self):
+        recording = PROJECT / 'recordings' / 'fsds-run-20261204T173742825105Z.jsonl'
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            reports = replay(recording, Path(directory))
+            with reports.accuracy.open(newline='', encoding='utf-8') as file:
+                accuracy = {int(row['pose_index']): row for row in csv.DictReader(file)}
+            with reports.associations.open(newline='', encoding='utf-8') as file:
+                associations = list(csv.DictReader(file))
+
+        closure, next_scan, duplicate_scan = 3197, 3206, 3215
+        self.assertTrue(any(
+            int(row['pose_index']) == closure and row['status'] == 'matched' and row['revisit'] == 'True'
+            for row in associations
+        ))
+        self.assertLess(float(accuracy[closure]['position_error_m']), 0.20)
+        self.assertLess(float(accuracy[next_scan]['position_error_m']), 0.20)
+        self.assertFalse(any(
+            int(row['pose_index']) == duplicate_scan
+            and row['status'] == 'new'
+            and int(row['truth_cone_id']) in {92, 94, 95, 190, 191}
+            for row in associations
+        ))
+
     def test_reset_saves_current_recording_without_starting_another(self):
         class ResetCountingFSDS(FakeFSDS):
             resets = 0

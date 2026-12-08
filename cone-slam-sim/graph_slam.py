@@ -75,6 +75,7 @@ class GraphSLAM:
         params.setFactorization("QR")
         self.isam = gtsam.ISAM2(params)
         self.pending_values = gtsam.Values()
+        self._revisit_pending = False
 
         self.initial = gtsam.Values()
         self.insert_new_value(X(0), gtsam.Pose2(0.0, 0.0, 0.0))
@@ -148,6 +149,7 @@ class GraphSLAM:
                 associations.append(ConeAssociation(index, landmark_id, 'new', False))
             else:
                 revisit = self.scan_index - self.landmark_last_seen[landmark_id] > REVISIT_GAP_SCANS
+                self._revisit_pending |= revisit
                 self.landmark_last_seen[landmark_id] = self.scan_index
                 associations.append(ConeAssociation(index, landmark_id, 'matched', revisit))
 
@@ -259,6 +261,11 @@ class GraphSLAM:
             return
 
         self.isam.update(self.graph, self.pending_values)
+        if self._revisit_pending:
+            # The closure can move existing poses and landmarks far from their
+            # linearization points. Refresh them before the next scan uses them.
+            self.isam.update(force_relinearize=True)
+            self._revisit_pending = False
         self.graph = gtsam.NonlinearFactorGraph()
         self.pending_values = gtsam.Values()
         self.initial = self.isam.calculateEstimate()
