@@ -72,7 +72,7 @@ class GraphSLAM:
         ))
 
         params = gtsam.ISAM2Params()
-        params.setFactorization("QR")
+        params.relinearizeSkip = 1
         self.isam = gtsam.ISAM2(params)
         self.pending_values = gtsam.Values()
 
