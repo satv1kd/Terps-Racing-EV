@@ -171,7 +171,9 @@ class GraphSLAM:
         nearby = (distances_squared <= self.association_candidate_distance ** 2) & np.any(local_points != 0.0, axis=1)
         recent = self.scan_index - np.asarray(self.landmark_last_seen) <= REVISIT_GAP_SCANS
         candidate_indices = np.flatnonzero(np.any(nearby, axis=0) & recent)
-        matches = self._match_recent(measurements, pose_key, rotation, local_points, landmark_keys, candidate_indices)
+        matches = self._match_recent(
+            measurements, pose_key, rotation, local_points, landmark_keys, candidate_indices, nearby,
+        )
         # Search farther for a verified revisit, while reserving the usual radius for deferrals.
         revisit_candidates = (distances_squared <= REVISIT_SEARCH_DISTANCE_M ** 2) & ~recent
         for index in matches:
@@ -185,7 +187,7 @@ class GraphSLAM:
                 deferred[index] = int(np.argmin(np.where(deferred_candidates[index], distances_squared[index], np.inf)))
         return matches, deferred
 
-    def _match_recent(self, measurements, pose_key, rotation, local_points, landmark_keys, candidate_indices):
+    def _match_recent(self, measurements, pose_key, rotation, local_points, landmark_keys, candidate_indices, nearby):
         if not candidate_indices.size:
             return {}
 
@@ -225,7 +227,8 @@ class GraphSLAM:
             innovation[:, 0] = (innovation[:, 0] + math.pi) % math.tau - math.pi
             whitened = np.linalg.solve(np.linalg.cholesky(covariance), innovation.T)
             squared_distances = np.sum(whitened ** 2, axis=0)
-            for index in np.flatnonzero(squared_distances <= self.association_gate):
+            accepted = nearby[:, landmark_index] & (squared_distances <= self.association_gate)
+            for index in np.flatnonzero(accepted):
                 candidates[index].append((squared_distances[index], index, int(landmark_index)))
 
         # Resolve conflicts by closest pair first, with up to k choices per observation.

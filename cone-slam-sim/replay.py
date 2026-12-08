@@ -16,7 +16,7 @@ def replay(recording: Path, output_dir: Path, config_path: Path | None = None) -
             with config_path.open(encoding='utf-8') as file:
                 config = yaml.safe_load(file)
         run = SLAMRun(config, files, output_dir, f'replay_{run_timestamp()}')
-        for frame in read_frames(source):
+        for frame in read_frames(source, len(truth_cones)):
             run.process(frame)
         run.write_map(truth_cones)
     return run.report_paths

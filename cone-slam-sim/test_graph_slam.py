@@ -49,6 +49,16 @@ class GraphSLAMAssociationTest(unittest.TestCase):
         self.assertEqual(self.pending_landmarks(), [L(1), L(0)])
         self.assertEqual(self.slam.landmark_index, 2)
 
+    def test_recent_matching_respects_candidate_distance_per_detection(self):
+        self.slam.association_candidate_distance = 0.10
+        self.seed_map((14.0, 0.0))
+        self.slam.add_odometry(Pose2D(1.0, 0.0, 0.0), 0.1)
+
+        inside, outside = self.slam.add_observations([ConeObservation(13.099, 0.0), ConeObservation(13.0, 0.101)])
+
+        self.assertEqual((inside.status, inside.landmark_id), ('matched', 0))
+        self.assertEqual(outside.status, 'new')
+
     def test_bearing_residual_wraps_across_pi(self):
         self.seed_map((-5.0, 0.01))
 

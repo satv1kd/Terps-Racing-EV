@@ -47,7 +47,7 @@ def read_header(file):
         raise ValueError(f'Invalid recording header: {exc}') from exc
 
 
-def read_frames(file):
+def read_frames(file, truth_cone_count: int):
     seen_frame = False
     for line_number, line in enumerate(file, start=2):
         try:
@@ -56,9 +56,14 @@ def read_frames(file):
             scan = row['scan']
             if scan is not None:
                 observations = [ConeObservation(**point) for point in scan['observations']]
-                if len(observations) != len(scan['truth_ids']):
+                truth_ids = scan['truth_ids']
+                if not isinstance(truth_ids, list) or any(
+                    type(cone_id) is not int or not 0 <= cone_id < truth_cone_count for cone_id in truth_ids
+                ):
+                    raise ValueError('truth cone IDs must be valid indices into the recorded cone map')
+                if len(observations) != len(truth_ids):
                     raise ValueError('cone detection count does not match the truth ID count')
-                scan = ConeScan(observations, scan['truth_ids'], Pose2D(**scan['odometry_pose']))
+                scan = ConeScan(observations, truth_ids, Pose2D(**scan['odometry_pose']))
             frame = RunFrame(
                 row['sim_timestamp_ns'],
                 row['elapsed_s'],

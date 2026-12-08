@@ -1,4 +1,5 @@
 import csv
+import json
 import math
 import subprocess
 import sys
@@ -38,9 +39,15 @@ class BatchReplayTest(unittest.TestCase):
             root = Path(directory)
             recordings = root / 'recordings'
             recordings.mkdir()
-            write_drive(recordings / 'a-drive.jsonl', [1.0, 2.0])
-            (recordings / 'b-broken.jsonl').write_text('malformed\n', encoding='utf-8')
+            drive_path = recordings / 'a-drive.jsonl'
+            write_drive(drive_path, [1.0, 2.0])
+            corrupt_rows = [json.loads(line) for line in drive_path.read_text(encoding='utf-8').splitlines()]
+            corrupt_rows[1]['scan']['truth_ids'] = [2]  # The header defines cone IDs 0 and 1.
+            (recordings / 'b-invalid-cone.jsonl').write_text(
+                ''.join(json.dumps(row) + '\n' for row in corrupt_rows), encoding='utf-8',
+            )
             write_drive(recordings / 'c-start-only.jsonl', [])
+            (recordings / 'd-broken.jsonl').write_text('malformed\n', encoding='utf-8')
             output = root / 'results'
 
             result = subprocess.run(
@@ -48,15 +55,16 @@ class BatchReplayTest(unittest.TestCase):
                 cwd=root, capture_output=True, text=True, timeout=15,
             )
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn('b-broken.jsonl', result.stderr)
+            self.assertIn('b-invalid-cone.jsonl', result.stderr)
+            self.assertIn('d-broken.jsonl', result.stderr)
             summary, = output.glob('batch_*/summary.csv')
             with summary.open(newline='', encoding='utf-8') as file:
                 rows = list(csv.DictReader(file))
 
             self.assertEqual([Path(row['recording']).name for row in rows],
-                             ['a-drive.jsonl', 'b-broken.jsonl', 'c-start-only.jsonl'])
-            self.assertEqual([row['status'] for row in rows], ['ok', 'failed', 'ok'])
-            drive, broken, start_only = rows
+                             ['a-drive.jsonl', 'b-invalid-cone.jsonl', 'c-start-only.jsonl', 'd-broken.jsonl'])
+            self.assertEqual([row['status'] for row in rows], ['ok', 'failed', 'ok', 'failed'])
+            drive, invalid_cone, start_only, broken = rows
             self.assertEqual(drive['scored_scans'], '2')
             for column in ('slam_position_rmse_m', 'odom_position_rmse_m'):
                 self.assertAlmostEqual(float(drive[column]), math.sqrt((0.25**2 + 0.50**2) / 2))
@@ -65,6 +73,7 @@ class BatchReplayTest(unittest.TestCase):
             self.assertEqual(drive['matched_cones'], '1')
             self.assertEqual(drive['unobserved_cones'], '1')
             self.assertEqual(drive['revisit_matches'], '0')
+            self.assertIn('truth cone ID', invalid_cone['error'])
             self.assertIn('Invalid recording header', broken['error'])
             self.assertEqual(start_only['scored_scans'], '0')
             self.assertEqual(start_only['slam_position_rmse_m'], '')
