@@ -26,8 +26,8 @@ conda activate cone-slam
 python -m pip install -r requirements.txt
 ```
 
-Run the tests with `python -m unittest discover -v`. They run without an FSDS
-checkout or a running simulator.
+Run the [test suite](tests/) with `python -m unittest discover -v`. It runs
+without an FSDS checkout or a running simulator.
 
 ## Run with FSDS
 
@@ -80,9 +80,10 @@ To record a single run with a specific filename, pass
 `--record recordings/fsds-run-001.jsonl`.
 
 The JSON Lines file contains the odometry deltas and simulated cone detections
-in estimator order, along with simulator timestamps, ground truth, and the run
-configuration. If you want to transfer a short run through GitHub, commit and
-push the recording from Windows, then pull the same branch on your Mac.
+in estimator order, along with simulator timestamps and ground truth. The
+runner reads `config.yaml` at startup and saves those settings in the recording.
+If you want to transfer a short run through GitHub, commit and push the
+recording from Windows, then pull the same branch on your Mac.
 You can also copy the file directly.
 
 In the Python 3.14 environment on your Mac, run the following with the path
@@ -100,6 +101,8 @@ same measurements, pass `--config config.yaml`. Use `--output-dir` to direct
 the CSVs to a separate folder.
 
 ## Compare a batch of recordings
+
+See the [recording index](recordings/README.md) for the included drives.
 
 Replay all `.jsonl` files directly under `recordings/`, or pass individual
 recording paths to choose a subset.

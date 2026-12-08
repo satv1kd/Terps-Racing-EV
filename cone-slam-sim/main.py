@@ -103,11 +103,12 @@ def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | 
         client.reset()
         referee = client.getRefereeState()
 
-        odometry_model = OdometryModel()
+        odometry_model = OdometryModel(config=config['odometry'])
         cone_observation_model = ConeObservationModel(
             referee.cones,
             referee.initial_position.x,
-            referee.initial_position.y
+            referee.initial_position.y,
+            config=config['cone_observation'],
         )
 
         initial_state = fresh_car_state(client)

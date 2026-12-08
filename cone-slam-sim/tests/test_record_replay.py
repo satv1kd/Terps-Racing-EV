@@ -11,11 +11,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import yaml
+
 import main
 from replay import replay
 
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(__file__).resolve().parents[1]
 
 
 def car_state(timestamp, x):
@@ -51,6 +53,38 @@ class FakeFSDS:
 
 
 class RecordReplayTest(unittest.TestCase):
+    def test_live_recording_uses_the_configuration_read_at_startup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            config_path = directory / 'config.yaml'
+            config = yaml.safe_load((PROJECT / 'config.yaml').read_text(encoding='utf-8'))
+            config['odometry']['gaussian_noise_vx_sigma'] = 0.5
+            config['cone_observation']['observation_radius'] = 1.0
+            config_path.write_text(yaml.safe_dump(config), encoding='utf-8')
+
+            class ConfigRemovedOnResetFSDS(FakeFSDS):
+                def reset(self):
+                    super().reset()
+                    config_path.unlink()
+
+            recording = directory / 'drive.jsonl'
+            fake_clock = SimpleNamespace(perf_counter=iter([0.0, 0.0, 0.02, 0.14, 0.16]).__next__)
+            with (
+                chdir(directory),
+                patch.object(main, 'load_fsds', return_value=SimpleNamespace(FSDSClient=ConfigRemovedOnResetFSDS)),
+                patch.object(main, 'time', fake_clock),
+                patch('odometry_model.np.random.normal', side_effect=lambda _mean, scale: scale),
+                redirect_stdout(StringIO()),
+            ):
+                main.main(record_path=recording)
+
+            header, initial_frame, first_update, *_ = [
+                json.loads(line) for line in recording.read_text(encoding='utf-8').splitlines()
+            ]
+            self.assertEqual(header['config'], config)
+            self.assertEqual(initial_frame['scan']['observations'], [])  # The cone is 5 m away.
+            self.assertAlmostEqual(first_update['odometry_delta']['x'], 0.05)  # (2.0 + 0.5) m/s over 20 ms.
+
     def test_live_recording_preserves_loop_closure_correction_on_the_next_scan(self):
         recording = PROJECT / 'recordings' / 'fsds-run-20261204T173742825105Z.jsonl'
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
@@ -109,7 +143,7 @@ class RecordReplayTest(unittest.TestCase):
             fake_client = directory / 'fsds'
             fake_client.mkdir()
             (fake_client / '__init__.py').write_text(
-                'from test_record_replay import FakeFSDS as FSDSClient\n', encoding='utf-8',
+                'from tests.test_record_replay import FakeFSDS as FSDSClient\n', encoding='utf-8',
             )
 
             result = subprocess.run(

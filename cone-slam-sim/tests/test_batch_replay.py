@@ -16,7 +16,7 @@ from run_recording import ConeScan, RunFrame, write_frame, write_header
 from slam_run import ReportPaths
 
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(__file__).resolve().parents[1]
 
 
 def write_drive(path, distances):
