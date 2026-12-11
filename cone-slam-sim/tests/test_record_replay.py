@@ -12,11 +12,14 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import yaml
+
 import main
 from batch_replay import run_batch
+from replay import replay
 
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(__file__).resolve().parents[1]
 
 
 def car_state(timestamp, x):
@@ -114,6 +117,63 @@ class RecordReplayTest(unittest.TestCase):
             self.assertEqual(score['status'], 'ok')
             self.assertEqual(score['scored_scans'], '1')
 
+    def test_live_recording_uses_the_configuration_read_at_startup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            config_path = directory / 'config.yaml'
+            config = yaml.safe_load((PROJECT / 'config.yaml').read_text(encoding='utf-8'))
+            config['odometry']['gaussian_noise_vx_sigma'] = 0.5
+            config['cone_observation']['observation_radius'] = 1.0
+            config_path.write_text(yaml.safe_dump(config), encoding='utf-8')
+
+            class ConfigRemovedOnResetFSDS(FakeFSDS):
+                def reset(self):
+                    super().reset()
+                    config_path.unlink()
+
+            recording = directory / 'drive.jsonl'
+            fake_clock = SimpleNamespace(perf_counter=iter([0.0, 0.0, 0.02, 0.14, 0.16]).__next__)
+            with (
+                chdir(directory),
+                patch.object(main, 'load_fsds', return_value=SimpleNamespace(FSDSClient=ConfigRemovedOnResetFSDS)),
+                patch.object(main, 'time', fake_clock),
+                patch('odometry_model.np.random.normal', side_effect=lambda _mean, scale: scale),
+                redirect_stdout(StringIO()),
+            ):
+                main.main(record_path=recording)
+
+            header, initial_frame, first_update, *_ = [
+                json.loads(line) for line in recording.read_text(encoding='utf-8').splitlines()
+            ]
+            self.assertEqual(header['config'], config)
+            self.assertEqual(initial_frame['scan']['observations'], [])  # The cone is 5 m away.
+            self.assertAlmostEqual(first_update['odometry_delta']['x'], 0.05)  # (2.0 + 0.5) m/s over 20 ms.
+
+    def test_live_recording_preserves_loop_closure_correction_on_the_next_scan(self):
+        recording = PROJECT / 'recordings' / 'fsds-run-20261211T035058941698Z.jsonl'
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(StringIO()):
+            reports = replay(recording, Path(directory))
+            with reports.accuracy.open(newline='', encoding='utf-8') as file:
+                accuracy = {int(row['pose_index']): row for row in csv.DictReader(file)}
+            with reports.associations.open(newline='', encoding='utf-8') as file:
+                associations = list(csv.DictReader(file))
+
+        closure, next_scan, following_scan = 3280, 3290, 3300
+        revisited_cones = {
+            row['truth_cone_id']
+            for row in associations
+            if int(row['pose_index']) == closure and row['status'] == 'matched' and row['revisit'] == 'True'
+        }
+        self.assertTrue(revisited_cones)
+        self.assertLess(float(accuracy[closure]['position_error_m']), 0.10)
+        self.assertLess(float(accuracy[next_scan]['position_error_m']), 0.07)
+        self.assertFalse(any(
+            int(row['pose_index']) in {next_scan, following_scan}
+            and row['status'] == 'new'
+            and row['truth_cone_id'] in revisited_cones
+            for row in associations
+        ))
+
     def test_reset_saves_current_recording_without_starting_another(self):
         class ResetCountingFSDS(FakeFSDS):
             resets = 0
@@ -149,7 +209,7 @@ class RecordReplayTest(unittest.TestCase):
             fake_client = directory / 'fsds'
             fake_client.mkdir()
             (fake_client / '__init__.py').write_text(
-                'from test_record_replay import FakeFSDS as FSDSClient\n', encoding='utf-8',
+                'from tests.test_record_replay import FakeFSDS as FSDSClient\n', encoding='utf-8',
             )
 
             result = subprocess.run(

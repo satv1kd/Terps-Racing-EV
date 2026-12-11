@@ -6,10 +6,20 @@ from pose2d import Pose2D
 
 
 class ConeObservationModel:
-    def __init__(self, cones: list[dict], initial_x: int, initial_y: int, config_path: str = 'config.yaml') -> None:
-        with open(config_path, 'r') as file:
-            self.config = yaml.safe_load(file)['cone_observation']
-    
+    def __init__(
+        self,
+        cones: list[dict],
+        initial_x: int,
+        initial_y: int,
+        config_path: str = 'config.yaml',
+        *,
+        config: dict[str, float] | None = None,
+    ) -> None:
+        if config is None:
+            with open(config_path, 'r') as file:
+                config = yaml.safe_load(file)['cone_observation']
+        self.config = config
+
         self.cones = [((cone['x'] - initial_x) / 100.0, -(cone['y'] - initial_y) / 100.0) for cone in cones]
         self.observed_cone_indices: set[int] = set()
         self.last_observation_cone_indices: list[int] = []

@@ -7,10 +7,19 @@ from pose2d import Pose2D
 
 
 class OdometryModel:
-    def __init__(self, x: float = 0.0, y: float = 0.0, theta: float = 0.0, config_path: str = 'config.yaml') -> None:
-        with open(config_path, 'r') as file:
-            self.config = yaml.safe_load(file)['odometry']
-            
+    def __init__(
+        self,
+        x: float = 0.0,
+        y: float = 0.0,
+        theta: float = 0.0,
+        config_path: str = 'config.yaml',
+        *,
+        config: dict[str, float] | None = None,
+    ) -> None:
+        if config is None:
+            with open(config_path, 'r') as file:
+                config = yaml.safe_load(file)['odometry']
+        self.config = config
         self.pose = Pose2D(x, y, theta)
 
     def update_from_world_twists(

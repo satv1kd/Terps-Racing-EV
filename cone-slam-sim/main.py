@@ -82,13 +82,15 @@ def fresh_car_state(client):
         time.sleep(0.001)
 
 
-def load_observation_model(client):
+def load_observation_model(client, config):
     referee = client.getRefereeState()
-    return ConeObservationModel(referee.cones, referee.initial_position.x, referee.initial_position.y)
+    return ConeObservationModel(
+        referee.cones, referee.initial_position.x, referee.initial_position.y, config=config['cone_observation'],
+    )
 
 
 def sample_frames(client, config, cone_model, initial_state, stop_requested=None):
-    odometry_model = OdometryModel()
+    odometry_model = OdometryModel(config=config['odometry'])
 
     def scan_at(pose):
         return ConeScan(cone_model.observe(pose), cone_model.last_observation_cone_indices, odometry_model.get_pose())
@@ -153,7 +155,7 @@ def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | 
 
         run = SLAMRun(config, on_exit, Path('logs'), run_timestamp())
         client.reset()
-        cone_model = load_observation_model(client)
+        cone_model = load_observation_model(client, config)
         initial_state = fresh_car_state(client)
         if recording is not None:
             write_header(recording, config, cone_model.cones)
@@ -183,7 +185,7 @@ def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | 
 def record_hotkey_attempt(client, config, poll_key, notify):
     output_dir = Path('recordings')
     path = output_dir / f'fsds-run-{run_timestamp()}.jsonl'
-    cone_model = load_observation_model(client)
+    cone_model = load_observation_model(client, config)
     initial_state = client.getCarState()
     action = None
 

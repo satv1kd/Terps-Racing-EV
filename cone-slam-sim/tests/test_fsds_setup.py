@@ -25,7 +25,7 @@ class FSDSSetupTest(unittest.TestCase):
 
             result = subprocess.run(
                 [sys.executable, 'main.py'],
-                cwd=Path(__file__).resolve().parent,
+                cwd=Path(__file__).resolve().parents[1],
                 env={**os.environ, 'FSDS_LIB_PATH': str(configured), 'PYTHONPATH': str(installed)},
                 capture_output=True,
                 text=True,
