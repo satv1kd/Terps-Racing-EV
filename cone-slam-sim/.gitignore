@@ -62,6 +62,7 @@ cover/
 /logs/cone_map_*.csv
 /logs/cone_associations_*.csv
 /logs/batch_*/
+/recordings/.fsds-attempt-*/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal

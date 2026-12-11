@@ -24,7 +24,7 @@ def replay(recording: Path, output_dir: Path, config_path: Path | None = None) -
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Replay a cone SLAM recording without FSDS.')
-    parser.add_argument('recording', type=Path, help='JSON Lines file created by main.py --record')
+    parser.add_argument('recording', type=Path, help='JSON Lines file created by main.py --record or --hotkeys')
     parser.add_argument('--output-dir', type=Path, default=Path('logs'), help='report directory (default: logs)')
     parser.add_argument('--config', type=Path, help='use these settings in place of the recorded configuration')
     args = parser.parse_args()

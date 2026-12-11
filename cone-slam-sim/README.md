@@ -64,6 +64,27 @@ Open a track in FSDS. With `FSDS_LIB_PATH` set, run this from the `cone-slam-sim
 directory in PowerShell.
 
 ```powershell
+python main.py --hotkeys
+```
+
+Wait for `Ready`, then keep FSDS focused. Press **F9** at the starting line to
+start recording from the current position. Press **F9** again to save the run
+and return to `Ready`. Press **F7** to reset the car. If you were recording,
+F7 also discards that attempt. Each action has its own tone, and saving prints
+the file path, duration, and cone scan count. Press Ctrl+C in the terminal to
+quit. If a capture is active, Ctrl+C saves it, and the recorder finishes any
+pending scores before exiting.
+
+Hotkey mode saves replay-ready files under `recordings/` and scores each saved
+drive in the background using the recorded settings. You can start another run
+while it replays. The terminal prints SLAM and odometry position and heading
+RMSE against ground truth, plus the path to `summary.csv`. The summary and
+detailed reports are saved under `logs/batch_<timestamp>/`. For a recording
+with only the initial scan, the terminal explains why pose errors are unavailable.
+
+For a single recording with live SLAM reports, use the terminal controls.
+
+```powershell
 python main.py --record
 ```
 

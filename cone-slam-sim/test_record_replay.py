@@ -8,10 +8,12 @@ import unittest
 from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import main
+from batch_replay import run_batch
 
 
 PROJECT = Path(__file__).resolve().parent
@@ -50,6 +52,68 @@ class FakeFSDS:
 
 
 class RecordReplayTest(unittest.TestCase):
+    def test_hotkeys_reset_idle_discard_active_and_save_only_completed_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            (directory / 'config.yaml').write_bytes((PROJECT / 'config.yaml').read_bytes())
+            client = FakeFSDS()
+            existing = directory / 'recordings' / 'previous.jsonl'
+            existing.parent.mkdir()
+            existing.write_text('previous recording', encoding='utf-8')
+            keys = iter([('F7', False), ('F9', False), (None, False), ('F7', False),
+                         ('F9', True), (None, False), ('F9', False)])
+            score_started = Event()
+            allow_score_to_finish = Event()
+
+            def score_batch(*args):
+                score_started.set()
+                if not allow_score_to_finish.wait(5):
+                    raise TimeoutError('Hotkey polling did not resume while scoring')
+                return run_batch(*args)
+
+            def poll_key():
+                try:
+                    key, moved = next(keys)
+                except StopIteration:
+                    self.assertTrue(score_started.wait(5), 'Saving with F9 did not start background scoring')
+                    allow_score_to_finish.set()
+                    raise KeyboardInterrupt from None
+                # An active attempt must stay out of the replay input directory.
+                self.assertEqual(list(existing.parent.glob('*.jsonl')), [existing])
+                if moved:
+                    client.states = iter([car_state(2_000_000_000, 4.0), car_state(2_120_000_000, 4.24)])
+                return key
+
+            clock = SimpleNamespace(perf_counter=iter([0.0, 0.12, 0.0, 0.12]).__next__)
+            events = []
+            with (
+                chdir(directory),
+                patch.object(main, 'time', clock),
+                patch.object(client, 'reset', wraps=client.reset) as reset,
+                patch('batch_replay.run_batch', side_effect=score_batch),
+                redirect_stdout(StringIO()) as output,
+            ):
+                main.record_hotkey_runs(client, poll_key, events.append)
+
+            self.assertEqual(reset.call_count, 2)
+            self.assertEqual(events, ['reset', 'start', 'cancel', 'start', 'save'])
+            self.assertEqual(existing.read_text(encoding='utf-8'), 'previous recording')
+            recording, = [path for path in existing.parent.iterdir() if path != existing]
+            header, first, last = map(json.loads, recording.read_text(encoding='utf-8').splitlines())
+            self.assertEqual(header['format'], 'cone-slam')
+            self.assertEqual(first['truth_pose']['x'], 4.0)
+            self.assertEqual(last['sim_timestamp_ns'], 2_120_000_000)
+            self.assertIn(str(recording), output.getvalue())
+            self.assertIn('2 cone scans', output.getvalue())
+            self.assertIn('F7 discards and resets', output.getvalue())
+            self.assertIn('RMSE (SLAM / odometry)', output.getvalue())
+            summary, = (directory / 'logs').glob('batch_*/summary.csv')
+            with summary.open(newline='', encoding='utf-8') as file:
+                score, = csv.DictReader(file)
+            self.assertEqual(Path(score['recording']), recording)
+            self.assertEqual(score['status'], 'ok')
+            self.assertEqual(score['scored_scans'], '1')
+
     def test_reset_saves_current_recording_without_starting_another(self):
         class ResetCountingFSDS(FakeFSDS):
             resets = 0

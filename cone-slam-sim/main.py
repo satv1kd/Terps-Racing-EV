@@ -4,12 +4,15 @@ import select
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, suppress
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import yaml
 
+import batch_replay
 from cone_observation_model import ConeObservationModel
 from odometry_model import OdometryModel
 from pose2d import Pose2D
@@ -79,6 +82,61 @@ def fresh_car_state(client):
         time.sleep(0.001)
 
 
+def load_observation_model(client):
+    referee = client.getRefereeState()
+    return ConeObservationModel(referee.cones, referee.initial_position.x, referee.initial_position.y)
+
+
+def sample_frames(client, config, cone_model, initial_state, stop_requested=None):
+    odometry_model = OdometryModel()
+
+    def scan_at(pose):
+        return ConeScan(cone_model.observe(pose), cone_model.last_observation_cone_indices, odometry_model.get_pose())
+
+    initial_kinematics = initial_state.kinematics_estimated
+    initial_truth = ground_truth_pose(initial_kinematics)
+    start_time = time.perf_counter()
+    previous_sim_timestamp = int(initial_state.timestamp)
+    yield RunFrame(previous_sim_timestamp, 0.0, initial_truth, None, scan_at(initial_truth))
+
+    previous_heading = initial_truth.theta
+    previous_twist = world_twist(initial_kinematics)
+    odometry_period = 1.0 / config['odometry']['rate_hz']
+    observation_period = 1.0 / config['cone_observation']['rate_hz']
+    next_odometry_measurement_time = start_time + odometry_period
+    next_cone_observation_time = start_time + observation_period
+
+    while stop_requested is None or not stop_requested():
+        state = client.getCarState()
+        current_time = time.perf_counter()
+        odometry_due = current_time >= next_odometry_measurement_time
+        observation_due = current_time >= next_cone_observation_time
+        if not (odometry_due or observation_due):
+            continue
+        sim_timestamp = int(state.timestamp)
+        if sim_timestamp < previous_sim_timestamp:
+            raise RuntimeError('FSDS car-state timestamps moved backwards during SLAM')
+        if sim_timestamp == previous_sim_timestamp:
+            continue
+
+        kinematics = state.kinematics_estimated
+        current_truth = ground_truth_pose(kinematics)
+        twist = world_twist(kinematics)
+        dt = (sim_timestamp - previous_sim_timestamp) / 1e9
+        # Integrate to this frame even when only the cone scan is due.
+        pose_delta = odometry_model.update_from_world_twists(previous_twist, twist, previous_heading, dt)
+        previous_sim_timestamp = sim_timestamp
+        previous_heading = current_truth.theta
+        previous_twist = twist
+        next_odometry_measurement_time = current_time + odometry_period
+
+        scan = None
+        if observation_due:
+            scan = scan_at(current_truth)
+            next_cone_observation_time = current_time + observation_period
+        yield RunFrame(sim_timestamp, current_time - start_time, current_truth, pose_delta, scan)
+
+
 def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | None = None):
     with open('config.yaml', 'r') as file:
         config = yaml.safe_load(file)
@@ -94,86 +152,25 @@ def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | 
             recording = on_exit.enter_context(record_path.open('x', encoding='utf-8', buffering=1))
 
         run = SLAMRun(config, on_exit, Path('logs'), run_timestamp())
+        client.reset()
+        cone_model = load_observation_model(client)
+        initial_state = fresh_car_state(client)
+        if recording is not None:
+            write_header(recording, config, cone_model.cones)
+        on_exit.callback(run.write_map, cone_model.cones)
 
-        def process(frame):
+        for frame in sample_frames(client, config, cone_model, initial_state, reset_requested):
             if recording is not None:
                 write_frame(recording, frame)
             run.process(frame)
-
-        client.reset()
-        referee = client.getRefereeState()
-
-        odometry_model = OdometryModel()
-        cone_observation_model = ConeObservationModel(
-            referee.cones,
-            referee.initial_position.x,
-            referee.initial_position.y
-        )
-
-        initial_state = fresh_car_state(client)
-        initial_kinematics = initial_state.kinematics_estimated
-        initial_truth = ground_truth_pose(initial_kinematics)
-        if recording is not None:
-            write_header(recording, config, cone_observation_model.cones)
-        on_exit.callback(run.write_map, cone_observation_model.cones)
-
-        start_time = time.perf_counter()
-        initial_scan = ConeScan(
-            cone_observation_model.observe(initial_truth),
-            cone_observation_model.last_observation_cone_indices,
-            odometry_model.get_pose(),
-        )
-
-        previous_sim_timestamp = int(initial_state.timestamp)
-        process(RunFrame(previous_sim_timestamp, 0.0, initial_truth, None, initial_scan))
-        if record_path is not None:
-            recording_started = True
-            print(f'FSDS recording: {record_path.resolve()}', flush=True)
-            print('Drive in FSDS now.', flush=True)
-            if reset_requested is not None:
-                print('Return here and press Enter to save and reset, or Ctrl+C to save and stop.', flush=True)
-            else:
-                print('Return here and press Ctrl+C to save.', flush=True)
-        previous_heading = initial_truth.theta
-        previous_twist = world_twist(initial_kinematics)
-        odometry_period = 1.0 / config['odometry']['rate_hz']
-        observation_period = 1.0 / config['cone_observation']['rate_hz']
-        next_odometry_measurement_time = start_time + odometry_period
-        next_cone_observation_time = start_time + observation_period
-
-        while reset_requested is None or not reset_requested():
-            state = client.getCarState()
-            current_time = time.perf_counter()
-            odometry_due = current_time >= next_odometry_measurement_time
-            observation_due = current_time >= next_cone_observation_time
-            if not (odometry_due or observation_due):
-                continue
-            sim_timestamp = int(state.timestamp)
-            if sim_timestamp < previous_sim_timestamp:
-                raise RuntimeError('FSDS car-state timestamps moved backwards during SLAM')
-            if sim_timestamp == previous_sim_timestamp:
-                continue
-
-            kinematics = state.kinematics_estimated
-            current_truth = ground_truth_pose(kinematics)
-            twist = world_twist(kinematics)
-            dt = (sim_timestamp - previous_sim_timestamp) / 1e9
-            # Integrate to this frame even when only the cone scan is due.
-            pose_delta = odometry_model.update_from_world_twists(previous_twist, twist, previous_heading, dt)
-            previous_sim_timestamp = sim_timestamp
-            previous_heading = current_truth.theta
-            previous_twist = twist
-            next_odometry_measurement_time = current_time + odometry_period
-
-            scan = None
-            if observation_due:
-                scan = ConeScan(
-                    cone_observation_model.observe(current_truth),
-                    cone_observation_model.last_observation_cone_indices,
-                    odometry_model.get_pose(),
-                )
-                next_cone_observation_time = current_time + observation_period
-            process(RunFrame(sim_timestamp, current_time - start_time, current_truth, pose_delta, scan))
+            if recording is not None and not recording_started:
+                recording_started = True
+                print(f'FSDS recording: {record_path.resolve()}', flush=True)
+                print('Drive in FSDS now.', flush=True)
+                if reset_requested is not None:
+                    print('Return here and press Enter to save and reset, or Ctrl+C to save and stop.', flush=True)
+                else:
+                    print('Return here and press Ctrl+C to save.', flush=True)
         reset = True
 
     if recording_started:
@@ -181,6 +178,81 @@ def main(record_path: Path | None = None, reset_requested: Callable[[], bool] | 
     if reset:
         client.reset()
         print('Car reset. Recording stopped.')
+
+
+def record_hotkey_attempt(client, config, poll_key, notify):
+    output_dir = Path('recordings')
+    path = output_dir / f'fsds-run-{run_timestamp()}.jsonl'
+    cone_model = load_observation_model(client)
+    initial_state = client.getCarState()
+    action = None
+
+    def stop_requested():
+        nonlocal action
+        action = poll_key()
+        return action is not None
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    scans = 0
+    last_frame = None
+    with TemporaryDirectory(prefix='.fsds-attempt-', dir=output_dir) as staging:
+        partial = Path(staging) / path.name
+        with partial.open('x', encoding='utf-8', buffering=1) as recording:
+            write_header(recording, config, cone_model.cones)
+            with suppress(KeyboardInterrupt):
+                for frame in sample_frames(client, config, cone_model, initial_state, stop_requested):
+                    write_frame(recording, frame)
+                    first_frame = last_frame is None
+                    last_frame = frame
+                    scans += frame.scan is not None
+                    if first_frame:
+                        print('Recording. F9 saves, F7 discards and resets.', flush=True)
+                        notify('start')
+
+        if action == 'F7':
+            return action, None
+        if last_frame is not None:
+            partial.rename(path)
+            print(f'Recording saved to {path.resolve()} ({last_frame.elapsed_s:.1f} s, {scans} cone scans)', flush=True)
+            notify('save')
+
+    return action, path.resolve() if last_frame is not None else None
+
+
+def score_saved_recording(path: Path):
+    try:
+        batch_replay.run_batch([path], Path('logs'))
+    except Exception as exc:
+        # Scoring can fail independently of the capture, which is already saved.
+        print(f'Could not score {path.name}: {exc}', file=sys.stderr, flush=True)
+
+
+def record_hotkey_runs(client, poll_key, notify):
+    with open('config.yaml', 'r') as file:
+        config = yaml.safe_load(file)
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix='replay') as scorer, suppress(KeyboardInterrupt):
+        while True:
+            print('Ready. F9 starts recording, F7 resets the car. Ctrl+C here quits.', flush=True)
+            key = poll_key()
+            while key is None:
+                time.sleep(0.025)
+                key = poll_key()
+            if key == 'F7':
+                client.reset()
+                print('Car reset.', flush=True)
+                notify('reset')
+                continue
+
+            action, recording = record_hotkey_attempt(client, config, poll_key, notify)
+            if recording is not None:
+                scorer.submit(score_saved_recording, recording)
+            if action is None:  # Ctrl+C saves the active capture and quits.
+                return
+            if action == 'F7':
+                client.reset()
+                print('Attempt discarded. Car reset.', flush=True)
+                notify('cancel')
 
 
 def terminal_reset_requested() -> bool:
@@ -199,13 +271,22 @@ def terminal_reset_requested() -> bool:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Run cone SLAM against the local FSDS simulator.')
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         '--record', nargs='?', const=True, type=Path, metavar='FILE',
         help='record to a timestamped file in recordings/ or to the given file',
     )
+    mode.add_argument('--hotkeys', action='store_true', help='record with F9 and discard/reset with F7 (Windows)')
     args = parser.parse_args()
     try:
-        if args.record is True:
+        if args.hotkeys:
+            if sys.platform != 'win32':
+                parser.error('--hotkeys requires Windows')
+            from windows_hotkeys import play_tone, recording_hotkeys
+
+            with recording_hotkeys() as poll_key:
+                record_hotkey_runs(load_fsds().FSDSClient(), poll_key, play_tone)
+        elif args.record is True:
             path = Path('recordings') / f'fsds-run-{run_timestamp()}.jsonl'
             main(path, reset_requested=terminal_reset_requested if sys.stdin.isatty() else None)
         else:
