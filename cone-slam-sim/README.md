@@ -58,6 +58,28 @@ The script resets the simulator car at startup. Drive the car in FSDS while the
 script runs. Press Ctrl+C to stop and write the final cone-map report. The pose,
 association, and cone-map CSVs are saved under `logs/`.
 
+## Inspect live wheel, steering, and IMU data
+
+Use the supplied [sensor settings](fsds-sensor-settings.json) to enable the IMU.
+From the cone-SLAM directory in PowerShell, launch the Training Map with your
+path to the FSDS executable.
+
+```powershell
+& 'C:\path\to\FSDS.exe' /Game/TrainingMap -windowed -ResX=1280 -ResY=720 -settings "$PWD\fsds-sensor-settings.json"
+```
+
+In the Python environment above, with `FSDS_LIB_PATH` set, run the readout in
+a second terminal. It connects to localhost on port 41451 by default.
+
+```sh
+python sensor_readout.py --format text --hz 5
+```
+
+The display shows wheel RPM, steering angle in degrees, and the IMU gyroscope,
+accelerometer, and orientation quaternion. Pass `--format json` to emit JSON
+lines with steering in radians and separate wheel-state and IMU timestamps.
+Press Ctrl+C to stop.
+
 ## Record on Windows and replay on Mac
 
 Open a track in FSDS. With `FSDS_LIB_PATH` set, run this from the `cone-slam-sim`

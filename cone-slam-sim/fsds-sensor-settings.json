@@ -1,0 +1,18 @@
+{
+  "SettingsVersion": 1.2,
+  "PawnPaths": {
+    "DefaultCar": {
+      "PawnBP": "Class'/AirSim/VehicleAdv/Cars/TechnionCar/TechnionCarPawn.TechnionCarPawn_C'"
+    }
+  },
+  "Vehicles": {
+    "FSCar": {
+      "Sensors": {
+        "Imu": {
+          "SensorType": 2,
+          "Enabled": true
+        }
+      }
+    }
+  }
+}
