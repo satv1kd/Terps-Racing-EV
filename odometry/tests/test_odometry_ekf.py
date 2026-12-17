@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from odometry_ekf import PlanarEKF, main
+from odometry_ekf import GpsPosition, PlanarEKF, main
 from sensor_readout import WHEELS
 
 
@@ -78,6 +78,45 @@ class PlanarEKFTest(unittest.TestCase):
         self.assertLess(abs(estimate["speed_m_s"]), 0.1)
         self.assertLess(abs(estimate["x_m"]), 0.01)
 
+    def test_gps_reduces_drift_without_changing_the_start_frame(self):
+        aided = PlanarEKF(wheel_radius_m=0.18, wheelbase_m=1.6)
+        baseline = PlanarEKF(wheel_radius_m=0.18, wheelbase_m=1.6, use_gps=False)
+        for step in range(601):
+            distance_m = step * 0.02
+            packet = sample(1 + step * 20_000_000, speed=1.1)
+            # A car traveling east still reports displacement along its local X axis.
+            packet["gps"] = {
+                "timestamp_ns": 1 + (step // 5) * 100_000_000,
+                "latitude_deg": 0.0,
+                "longitude_deg": math.degrees((step // 5) * 0.1 / 6_378_137),
+                "horizontal_accuracy_m": 0.05,
+            }
+            with_gps = aided.update(packet)
+            without_gps = baseline.update(packet)
+            if step == 0:
+                self.assertEqual((with_gps["x_m"], with_gps["y_m"], with_gps["yaw_rad"]), (0, 0, 0))
+
+        self.assertGreater(abs(without_gps["x_m"] - distance_m), 1.0)
+        self.assertLess(abs(with_gps["x_m"] - distance_m), 0.4)
+        self.assertAlmostEqual(with_gps["y_m"], 0.0, delta=0.01)
+
+    def test_gps_rejects_repeated_and_stale_fixes(self):
+        gps = GpsPosition()
+        fix = {"timestamp_ns": 1, "latitude_deg": 0.0, "longitude_deg": 0.0,
+               "horizontal_accuracy_m": 0.05}
+        self.assertIsNone(gps.measurement(fix, 1, np.zeros(2)))
+        fix.update(timestamp_ns=1_000_000_001, longitude_deg=math.degrees(5 / 6_378_137))
+        xy, _ = gps.measurement(fix, fix["timestamp_ns"], np.array([5.0, 0.0]))
+        np.testing.assert_allclose(xy, [5.0, 0.0], atol=1e-8)
+        self.assertIsNone(gps.measurement(fix, 1_020_000_001, np.array([5.0, 0.0])))
+        self.assertIsNone(gps.measurement({**fix, "timestamp_ns": 1_100_000_001},
+                                          1_400_000_001, np.array([5.0, 0.0])))
+        jump = {**fix, "timestamp_ns": 1_100_000_001, "longitude_deg": math.degrees(35 / 6_378_137)}
+        self.assertIsNone(gps.measurement(jump, jump["timestamp_ns"], np.array([5.5, 0.0])))
+        recovered = {**fix, "timestamp_ns": 1_200_000_001, "longitude_deg": math.degrees(6 / 6_378_137)}
+        xy, _ = gps.measurement(recovered, recovered["timestamp_ns"], np.array([6.0, 0.0]))
+        np.testing.assert_allclose(xy, [6.0, 0.0], atol=1e-8)
+
     def test_live_command_reads_fsds_and_writes_pose_without_stdin(self):
         output = StringIO()
         args = ["odometry_ekf.py", "--live", "--port", "41452", "--count", "2"]
@@ -85,6 +124,7 @@ class PlanarEKFTest(unittest.TestCase):
         with (
             patch("sys.argv", args),
             patch("odometry_ekf.connect_fsds") as connect,
+            patch("odometry_ekf.configured_gps", return_value="Gps"),
             patch("odometry_ekf.live_readings") as readings,
             redirect_stdout(output),
         ):
@@ -92,7 +132,7 @@ class PlanarEKFTest(unittest.TestCase):
             main()
 
         connect.assert_called_once_with("127.0.0.1", 41452)
-        readings.assert_called_once_with(connect.return_value, "FSCar", "", 40, 2)
+        readings.assert_called_once_with(connect.return_value, "FSCar", "", 40, 2, "Gps")
         self.assertEqual([json.loads(line)["timestamp_ns"] for line in output.getvalue().splitlines()],
                          [1, 20_000_001])
 
@@ -105,6 +145,7 @@ class PlanarEKFTest(unittest.TestCase):
         with (
             patch("sys.argv", args),
             patch("odometry_ekf.connect_fsds"),
+            patch("odometry_ekf.configured_gps", return_value=None),
             patch("odometry_ekf.live_readings", return_value=iter([sample(1, speed=3.0, yaw_rate=0.4)])),
             redirect_stdout(output),
         ):

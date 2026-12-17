@@ -1,4 +1,4 @@
-"""Read FSDS wheel speed, steering angles, and IMU data."""
+"""Read FSDS wheel speed, steering angles, IMU data, and GPS fixes."""
 
 import argparse
 import json
@@ -30,7 +30,7 @@ def format_text(reading):
     gyro = format_values(imu["angular_velocity_rad_s"], 4)
     accel = format_values(imu["linear_acceleration_m_s2"], 3)
     orientation = format_values(imu["orientation_xyzw"], 4)
-    return "\n".join([
+    lines = [
         "FSDS sensor readout   |   Ctrl+C to stop",
         "",
         f"Wheel-state sensors | {reading['wheel_state_timestamp_ns']} ns",
@@ -41,12 +41,28 @@ def format_text(reading):
         f"  Gyroscope (rad/s)     {gyro}",
         f"  Accelerometer (m/s^2) {accel}",
         f"  Orientation (x/y/z/w) {orientation}",
-        "",
-        "FL front-left   FR front-right   RL rear-left   RR rear-right",
-    ])
+    ]
+    if gps := reading.get("gps"):
+        lines.extend([
+            "",
+            f"GPS | {gps['timestamp_ns']} ns",
+            f"  Latitude {gps['latitude_deg']:.7f} deg   Longitude {gps['longitude_deg']:.7f} deg",
+            f"  Horizontal accuracy {gps['horizontal_accuracy_m']:.2f} m",
+        ])
+    return "\n".join([*lines, "", "FL front-left   FR front-right   RL rear-left   RR rear-right"])
 
 
-def live_readings(client, vehicle, imu_name, rate_hz, count):
+def configured_gps(client, vehicle):
+    settings = json.loads(client.getSettingsString())
+    sensors = settings.get("Vehicles", {}).get(vehicle, {}).get("Sensors", {})
+    return next(
+        (name for name, sensor in sensors.items()
+         if sensor.get("SensorType") == 3 and sensor.get("Enabled", True)),
+        None,
+    )
+
+
+def live_readings(client, vehicle, imu_name, rate_hz, count, gps_name=None):
     period = 1 / rate_hz
     emitted = 0
     while count is None or emitted < count:
@@ -54,7 +70,7 @@ def live_readings(client, vehicle, imu_name, rate_hz, count):
         # The FSDS Python wrapper has no wheel method, but the server exposes this RPC.
         wheels = client.client.call("simGetWheelStates", vehicle)
         imu = client.getImuData(imu_name, vehicle)
-        yield {
+        reading = {
             "wheel_state_timestamp_ns": wheels["time_stamp"],
             "wheel_speed_rpm": {wheel: wheels[f"{wheel}_rpm"] for wheel in WHEELS},
             "steering_angle_rad": {
@@ -67,15 +83,25 @@ def live_readings(client, vehicle, imu_name, rate_hz, count):
                 "orientation_xyzw": components(imu.orientation, "xyzw"),
             },
         }
+        if gps_name is not None:
+            gps = client.getGpsData(gps_name, vehicle)
+            point = gps.gnss.geo_point
+            reading["gps"] = {
+                "timestamp_ns": gps.time_stamp,
+                "latitude_deg": point.latitude,
+                "longitude_deg": point.longitude,
+                "horizontal_accuracy_m": gps.gnss.eph,
+            }
+        yield reading
         emitted += 1
         remaining = period - (time.monotonic() - start)
         if remaining > 0 and (count is None or emitted < count):
             time.sleep(remaining)
 
 
-def stream_readings(client, vehicle, imu_name, rate_hz, count, output, output_format="json"):
+def stream_readings(client, vehicle, imu_name, rate_hz, count, output, output_format="json", gps_name=None):
     refresh_screen = output_format == "text" and count is None and output.isatty()
-    for reading in live_readings(client, vehicle, imu_name, rate_hz, count):
+    for reading in live_readings(client, vehicle, imu_name, rate_hz, count, gps_name):
         if output_format == "text":
             prefix = "\033[H\033[J" if refresh_screen else ""
             print(prefix + format_text(reading), file=output, flush=True)
@@ -113,7 +139,8 @@ def main():
 
     try:
         client = connect_fsds(args.host, args.port)
-        stream_readings(client, args.vehicle, args.imu, args.hz, args.count, sys.stdout, args.format)
+        stream_readings(client, args.vehicle, args.imu, args.hz, args.count, sys.stdout, args.format,
+                        configured_gps(client, args.vehicle))
     except KeyboardInterrupt:
         return
     except Exception as error:

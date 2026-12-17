@@ -4,10 +4,37 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from sensor_readout import format_text, stream_readings
+from sensor_readout import configured_gps, format_text, live_readings, stream_readings
 
 
 class SensorReadoutTest(unittest.TestCase):
+    def test_reads_enabled_gps_and_keeps_its_own_timestamp(self):
+        client = Mock()
+        client.getSettingsString.return_value = json.dumps({"Vehicles": {"FSCar": {"Sensors": {
+            "Disabled": {"SensorType": 3, "Enabled": False},
+            "Gps": {"SensorType": 3, "Enabled": True},
+        }}}})
+        client.client.call.return_value = {"time_stamp": 123, **{
+            f"{wheel}_{field}": 0.0
+            for wheel in ("fl", "fr", "rl", "rr") for field in ("rpm", "steering_angle")
+        }}
+        vector = SimpleNamespace(x_val=0.0, y_val=0.0, z_val=0.0, w_val=1.0)
+        client.getImuData.return_value = SimpleNamespace(
+            time_stamp=124, angular_velocity=vector, linear_acceleration=vector, orientation=vector,
+        )
+        client.getGpsData.return_value = SimpleNamespace(time_stamp=122, gnss=SimpleNamespace(
+            geo_point=SimpleNamespace(latitude=47.0, longitude=-122.0), eph=0.04,
+        ))
+
+        gps_name = configured_gps(client, "FSCar")
+        reading = next(live_readings(client, "FSCar", "Imu", 10, 1, gps_name))
+
+        client.getGpsData.assert_called_once_with("Gps", "FSCar")
+        self.assertEqual(reading["gps"], {
+            "timestamp_ns": 122, "latitude_deg": 47.0, "longitude_deg": -122.0,
+            "horizontal_accuracy_m": 0.04,
+        })
+
     def test_labels_each_source_and_displays_human_readable_units(self):
         reading = {
             "wheel_state_timestamp_ns": 123,

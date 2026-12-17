@@ -1,14 +1,14 @@
 # FSDS sensor readout and odometry
 
 This folder contains two standalone tools. [The sensor readout](sensor_readout.py)
-prints or records simulated wheel speed, steering angles, and IMU readings.
+prints or records simulated wheel speed, steering angles, IMU readings, and GPS fixes.
 [The odometry EKF](odometry_ekf.py) uses those readings to estimate how far the
 car has moved and turned since the run started. Run the commands from
 `odometry/` at the repository root.
 
 ## Available sensors
 
-The supplied settings select the Technion car and enable one simulated IMU.
+The supplied settings select the Technion car and enable one simulated IMU and GPS.
 Wheel speed and steering come from the vehicle's built-in wheel-state packet.
 
 | Source | Data available | Used by the odometry EKF |
@@ -18,7 +18,8 @@ Wheel speed and steering come from the vehicle's built-in wheel-state packet.
 | IMU gyroscope | Angular velocity on X, Y, and Z in rad/s | Uses Z to measure yaw rate |
 | IMU accelerometer | Acceleration on X, Y, and Z in m/s² | Uses forward X and lateral Y on flat tracks |
 | IMU orientation | Quaternion in X/Y/Z/W order provided by the simulator | Included in the raw readout |
-| GPS, LiDAR, cameras, and ground-speed sensor | GPS position fixes, LiDAR point clouds, RGB/depth images, and vehicle ground velocity | Available separately in FSDS, outside this readout's configuration |
+| GPS | Timestamped latitude, longitude, and estimated horizontal accuracy | Corrects local X/Y drift once the GPS and odometry frames are aligned |
+| LiDAR, cameras, and ground-speed sensor | LiDAR point clouds, RGB/depth images, and vehicle ground velocity | Available separately in FSDS, outside this readout's configuration |
 
 FSDS models the IMU on an MPU-6000. At rest on level ground, its raw Z
 acceleration is typically near −9.8 m/s² because the reading includes gravity.
@@ -45,7 +46,7 @@ $env:FSDS_LIB_PATH = 'C:\path\to\Formula-Student-Driverless-Simulator\python'
 & 'C:\path\to\FSDS.exe' /Game/TrainingMap -windowed -ResX=1280 -ResY=720 -settings "$PWD\fsds-sensor-settings.json"
 ```
 
-The supplied simulator settings enable the IMU. Both live commands connect to
+The supplied simulator settings enable the IMU and GPS. Both live commands connect to
 `127.0.0.1:41451` by default. Add `--port 41452` if the simulator is using that
 port. On Windows you can also run Python through
 `conda run --no-capture-output -n <environment>` to load the environment's DLLs.
@@ -58,8 +59,9 @@ python sensor_readout.py --format text --hz 5
 
 The wheel labels are FL (front left), FR (front right), RL (rear left), and
 RR (rear right). The wheel and IMU packets each have their own simulator
-timestamp in nanoseconds. Use `--format json` to keep those two timestamps with
-the raw readings. Press Ctrl+C to stop.
+timestamp in nanoseconds. GPS has its own timestamp when enabled. Use
+`--format json` to keep those timestamps with the raw readings. Press Ctrl+C
+to stop.
 
 ## Live odometry dashboard
 
@@ -79,11 +81,18 @@ The default wheel radius and wheelbase are effective fits for the Technion car.
 Override them with `--wheel-radius` and `--wheelbase`, in meters, for a different
 vehicle.
 
+GPS is used automatically when present. Start parked and drive several meters
+so the filter can align GPS movement with its start-relative frame. Older
+recordings and simulator settings without GPS still work. Use `--no-gps` for
+the wheel, steering, and IMU baseline. FSDS GPS accuracy is simulated and should
+not be used to predict real-car performance.
+
 ## Record and replay
 
 ```powershell
 python sensor_readout.py --format json --hz 40 > drive.jsonl
 python odometry_ekf.py drive.jsonl > pose.jsonl
+python odometry_ekf.py drive.jsonl --no-gps > pose-without-gps.jsonl
 ```
 
 Press Ctrl+C after recording and before replaying. Each pose JSON line includes

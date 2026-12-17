@@ -11,6 +11,10 @@
         "Imu": {
           "SensorType": 2,
           "Enabled": true
+        },
+        "Gps": {
+          "SensorType": 3,
+          "Enabled": true
         }
       }
     }
