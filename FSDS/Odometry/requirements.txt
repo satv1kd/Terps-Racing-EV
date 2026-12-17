@@ -1,0 +1,6 @@
+numpy==2.5.5
+
+# RPC dependencies for the FSDS Python client.
+rpc-msgpack==0.6
+msgpack==1.2.4
+tornado==6.6.2
