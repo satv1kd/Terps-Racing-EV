@@ -4,7 +4,7 @@ This folder contains two standalone tools. [The sensor readout](sensor_readout.p
 prints or records simulated wheel speed, steering angles, and IMU readings.
 [The odometry EKF](odometry_ekf.py) uses those readings to estimate how far the
 car has moved and turned since the run started. Run the commands from
-`FSDS/Odometry`.
+`odometry/` at the repository root.
 
 ## Available sensors
 

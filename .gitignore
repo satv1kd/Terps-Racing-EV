@@ -1,6 +1,5 @@
 FSDS/*
 !FSDS/Planning/
-!FSDS/Odometry/
-FSDS/Odometry/.venv/
-FSDS/Odometry/**/__pycache__/
-FSDS/Odometry/*.jsonl
+/odometry/.venv/
+/odometry/**/__pycache__/
+/odometry/*.jsonl
