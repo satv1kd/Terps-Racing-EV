@@ -1,7 +1,32 @@
 # FSDS sensor readout and odometry
 
-This folder contains the standalone wheel-speed, steering, and IMU readout
-and the planar odometry EKF. Run the commands from `FSDS/Odometry`.
+This folder contains two standalone tools. [The sensor readout](sensor_readout.py)
+prints or records simulated wheel speed, steering angles, and IMU readings.
+[The odometry EKF](odometry_ekf.py) uses those readings to estimate how far the
+car has moved and turned since the run started. Run the commands from
+`FSDS/Odometry`.
+
+## Available sensors
+
+The supplied settings select the Technion car and enable one simulated IMU.
+Wheel speed and steering come from the vehicle's built-in wheel-state packet.
+
+| Source | Data available | Used by the odometry EKF |
+| --- | --- | --- |
+| Wheel speed | RPM for each of the four wheels | Combines the four readings into one forward-speed observation |
+| Steering | Road-wheel angle for each wheel, in radians in JSON and degrees on screen | Uses the two front angles to estimate how sharply the car is turning |
+| IMU gyroscope | Angular velocity on X, Y, and Z in rad/s | Uses Z to measure yaw rate |
+| IMU accelerometer | Acceleration on X, Y, and Z in m/s² | Uses forward X and lateral Y on flat tracks |
+| IMU orientation | Quaternion in X/Y/Z/W order provided by the simulator | Included in the raw readout |
+| GPS, LiDAR, cameras, and ground-speed sensor | GPS position fixes, LiDAR point clouds, RGB/depth images, and vehicle ground velocity | Available separately in FSDS, outside this readout's configuration |
+
+FSDS models the IMU on an MPU-6000. At rest on level ground, its raw Z
+acceleration is typically near −9.8 m/s² because the reading includes gravity.
+Wheel RPM can overstate forward movement when the tires spin, so the EKF
+checks wheel speed against the motion it predicts from the other readings.
+[FSDS sensor API](https://fs-driverless.github.io/Formula-Student-Driverless-Simulator/v2.2.0/getting-started-with-python/) ·
+[FSDS IMU model](https://fs-driverless.github.io/Formula-Student-Driverless-Simulator/v2.2.0/imu/) ·
+[FSDS wheel-state release notes](https://github.com/FS-Driverless/Formula-Student-Driverless-Simulator/releases/tag/v2.2.0)
 
 ## Setup
 
@@ -31,9 +56,10 @@ port. On Windows you can also run Python through
 python sensor_readout.py --format text --hz 5
 ```
 
-The readout shows wheel RPM, steering angles in degrees, and IMU data. Use
-`--format json` for raw readings with steering angles in radians and separate
-wheel-state and IMU timestamps. Press Ctrl+C to stop.
+The wheel labels are FL (front left), FR (front right), RL (rear left), and
+RR (rear right). The wheel and IMU packets each have their own simulator
+timestamp in nanoseconds. Use `--format json` to keep those two timestamps with
+the raw readings. Press Ctrl+C to stop.
 
 ## Live odometry dashboard
 
@@ -43,11 +69,15 @@ Start parked on a flat track so the starting pose is well defined.
 python odometry_ekf.py --live --format text
 ```
 
-The dashboard shows start-relative X/Y, heading, forward speed, and yaw rate.
-The EKF uses wheel RPM, front steering, gyro Z, and accelerometer X/Y. Its
-default wheel radius and wheelbase are effective fits for the Technion car.
+The dashboard shows X/Y in meters, heading in degrees, forward speed in m/s,
+and yaw rate in degrees per second. Each run starts at X = 0, Y = 0, with
+heading zero facing the car's starting direction. Positive heading is a left
+turn. The EKF estimates a local trajectory, so position errors can accumulate
+on longer drives and during sustained slip.
+
+The default wheel radius and wheelbase are effective fits for the Technion car.
 Override them with `--wheel-radius` and `--wheelbase`, in meters, for a different
-vehicle. Expect position drift on longer drives and during sustained slip.
+vehicle.
 
 ## Record and replay
 
@@ -56,7 +86,7 @@ python sensor_readout.py --format json --hz 40 > drive.jsonl
 python odometry_ekf.py drive.jsonl > pose.jsonl
 ```
 
-Press Ctrl+C after recording and before replaying. The EKF's default JSON
-output uses meters, seconds, and radians.
+Press Ctrl+C after recording and before replaying. Each pose JSON line includes
+`timestamp_ns`, `x_m`, `y_m`, `yaw_rad`, `speed_m_s`, and `yaw_rate_rad_s`.
 
 Run the tests with `python -m unittest discover -s tests -v`.
