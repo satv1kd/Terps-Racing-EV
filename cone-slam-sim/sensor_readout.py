@@ -46,16 +46,15 @@ def format_text(reading):
     ])
 
 
-def stream_readings(client, vehicle, imu_name, rate_hz, count, output, output_format="json"):
+def live_readings(client, vehicle, imu_name, rate_hz, count):
     period = 1 / rate_hz
     emitted = 0
-    refresh_screen = output_format == "text" and count is None and output.isatty()
     while count is None or emitted < count:
         start = time.monotonic()
         # The FSDS Python wrapper has no wheel method, but the server exposes this RPC.
         wheels = client.client.call("simGetWheelStates", vehicle)
         imu = client.getImuData(imu_name, vehicle)
-        reading = {
+        yield {
             "wheel_state_timestamp_ns": wheels["time_stamp"],
             "wheel_speed_rpm": {wheel: wheels[f"{wheel}_rpm"] for wheel in WHEELS},
             "steering_angle_rad": {
@@ -68,15 +67,31 @@ def stream_readings(client, vehicle, imu_name, rate_hz, count, output, output_fo
                 "orientation_xyzw": components(imu.orientation, "xyzw"),
             },
         }
+        emitted += 1
+        remaining = period - (time.monotonic() - start)
+        if remaining > 0 and (count is None or emitted < count):
+            time.sleep(remaining)
+
+
+def stream_readings(client, vehicle, imu_name, rate_hz, count, output, output_format="json"):
+    refresh_screen = output_format == "text" and count is None and output.isatty()
+    for reading in live_readings(client, vehicle, imu_name, rate_hz, count):
         if output_format == "text":
             prefix = "\033[H\033[J" if refresh_screen else ""
             print(prefix + format_text(reading), file=output, flush=True)
         else:
             print(json.dumps(reading, allow_nan=False), file=output, flush=True)
-        emitted += 1
-        remaining = period - (time.monotonic() - start)
-        if remaining > 0 and (count is None or emitted < count):
-            time.sleep(remaining)
+
+
+def connect_fsds(host, port):
+    if library_path := os.environ.get("FSDS_LIB_PATH"):
+        library = Path(library_path)
+        if not (library / "fsds" / "__init__.py").is_file():
+            raise ImportError("FSDS_LIB_PATH must point to the simulator checkout's python directory.")
+        sys.path.insert(0, str(library))
+    from fsds import FSDSClient
+
+    return FSDSClient(ip=host, port=port)
 
 
 def main():
@@ -96,18 +111,8 @@ def main():
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
 
-    if library_path := os.environ.get("FSDS_LIB_PATH"):
-        library = Path(library_path)
-        if not (library / "fsds" / "__init__.py").is_file():
-            parser.exit(1, "FSDS_LIB_PATH must point to the simulator checkout's python directory.\n")
-        sys.path.insert(0, str(library))
     try:
-        from fsds import FSDSClient
-    except ImportError as error:
-        parser.exit(1, f"Could not import the FSDS Python client: {error}\n")
-
-    try:
-        client = FSDSClient(ip=args.host, port=args.port)
+        client = connect_fsds(args.host, args.port)
         stream_readings(client, args.vehicle, args.imu, args.hz, args.count, sys.stdout, args.format)
     except KeyboardInterrupt:
         return

@@ -80,6 +80,38 @@ accelerometer, and orientation quaternion. Pass `--format json` to emit JSON
 lines with steering in radians and separate wheel-state and IMU timestamps.
 Press Ctrl+C to stop.
 
+## Estimate planar odometry with the EKF
+
+Start parked on a flat track. With the Python environment activated and
+`FSDS_LIB_PATH` set as above, run the EKF against the running simulator.
+Add `--port 41452` if the simulator is running on that port.
+
+```powershell
+python odometry_ekf.py --live --format text
+```
+
+The terminal view refreshes at up to 5 Hz while the filter processes each
+fresh sample. It displays start-relative X/Y in meters, heading in degrees,
+forward speed in m/s, and yaw rate in degrees per second. The default JSON
+output uses radians and keeps the sensor timestamps. On Windows, use the
+activated Conda environment or run the command through
+`conda run --no-capture-output -n cone-slam` so Python can load its native DLLs.
+
+To capture the raw sensors for a later replay, run the following. Press Ctrl+C
+to finish the recording before replaying it.
+
+```powershell
+python sensor_readout.py --format json --hz 40 > drive.jsonl
+python odometry_ekf.py drive.jsonl > pose.jsonl
+```
+
+Each pose row gives start-relative position, yaw, forward speed, and yaw rate.
+An advancing packet from either stream can update the filter. It uses wheel RPM,
+front steering, gyro Z, and accelerometer X and Y. The defaults are effective
+fits from the Technion model on the FSDS Training Map. For other vehicles,
+specify `--wheel-radius` and `--wheelbase` in meters. Expect drift on longer runs
+and in sustained wheel slip.
+
 ## Record on Windows and replay on Mac
 
 Open a track in FSDS. With `FSDS_LIB_PATH` set, run this from the `cone-slam-sim`
